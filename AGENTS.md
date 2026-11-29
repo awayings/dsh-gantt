@@ -48,6 +48,19 @@ by a local SQLite database and an authenticated JSON API.
 - Harness behavior: read the installed `@deepseek-ai/dsh` package under
   `/data/app/node_modules/@deepseek-ai/` (`README.*`, `lib/`) before deciding
   anything; never guess a seam. `docs/compatibility.md` owns the supported set.
+  When a seam or the installed line changes, run `docs/runbooks/dsh-upgrade.md`
+  and record the pass under `docs/notes/`; the contract changes only for facts
+  that pass proves.
+
+## Docs
+
+`docs/README.md` is the index. Ownership: `compatibility.md` is the contract
+(supported DSH set, seams, rules, limits) — rewrite it, never append a release
+log; `schema-migrations.md` owns schema history; `runbooks/dsh-upgrade.md` owns
+re-verification; `notes/` holds dated append-only records; `development.md`,
+`api.md`, and `mcp.md` own setup, routes, and the worker surface. `docs/` is
+lowercase and links stay valid; language per Rules (Chinese `README.md`,
+English `docs/` pages unless a task rewrites them).
 
 ## Gates
 
@@ -95,7 +108,10 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
   every string through `t()`.
 - After a large feature lands, check `README.md`'s major modules — database
   (data source), JSON API, model tools, flow features (preset, gates) — for
-  updates the change requires.
+  updates the change requires, then the Docs map above.
+- Docs: contract pages are rewritten, records are appended. A compatibility
+  pass adds one dated `docs/notes/` record, updates the contract's verified
+  line, and never copies the record into the contract.
 - JSDoc on exported types/functions; prose comments only for non-obvious
   platform constraints (e.g. the artifact revision rule), never line narration.
 - Temp files only in `.tmp` (gitignored); delete them after use.
@@ -129,7 +145,3 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
   The deployed profile pins the release tarball (`file:`), so this checkout is
   not live there: re-link with `pnpm run deploy` before iterating and repackage
   to ship (`docs/development.md`, "Iterating against a pinned deployment").
-- `docs/` is lowercase, links kept valid; language per Rules (Chinese
-  `README.md`, English `docs/` pages unless a task rewrites them). Details —
-  setup, test layout, manual checklist, acceptance pass, API — in
-  `docs/development.md`, `docs/api.md`, `docs/compatibility.md`.

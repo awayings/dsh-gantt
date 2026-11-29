@@ -13,11 +13,13 @@ toolchain, and verification in depth.
 - Node satisfying `engines.node` in `package.json` (`^22.19.0 || >=24.0.0`; the
   DSH releases we support need `>=24.9.0`), plus `git` and `pnpm`.
 - A DeepSeek Harness install to check the plugin in the real UI; the verified
-  line is recorded in [docs/compatibility.md](docs/compatibility.md).
+  set is the contract in [docs/compatibility.md](docs/compatibility.md), backed
+  by the dated records in [docs/notes/](docs/notes/README.md).
 - `pnpm install`, then `pnpm run check --full` once to confirm the toolchain.
 - Read the doc that governs what you are touching: [docs/api.md](docs/api.md)
   for routes, [docs/compatibility.md](docs/compatibility.md) for harness seams
-  and supported versions, [README.md](README.md) for user-visible behavior.
+  and supported versions, [docs/schema-migrations.md](docs/schema-migrations.md)
+  for schema changes, [README.md](README.md) for user-visible behavior.
 
 ## Workflow
 
@@ -69,8 +71,12 @@ squash-merged under the same gate.
   screenshot attached to the issue or commit.
 - **Compatibility.** Do not change the JSON API, the DB schema, or user-visible
   behavior in a breaking way. When a change is compatibility-relevant, update
-  `docs/compatibility.md` in the same commit. Keep one working tree: new read
-  surfaces use `tasks` (tracks/nodes are import snapshots), and a schema change
+  `docs/compatibility.md` in the same commit; it is a contract, so rewrite the
+  facts that changed instead of appending a release note. A DSH re-verification
+  is a dated record under `docs/notes/` (procedure:
+  [docs/runbooks/dsh-upgrade.md](docs/runbooks/dsh-upgrade.md)). Keep one
+  working tree: new read surfaces use `tasks` (tracks/nodes are import
+  snapshots), and a schema change
   needs an append-only migration plus the one-time backfill rule. The daily
   report is a stored snapshot refreshed by recompute, a native conversation's
   assistant tools write through the store where validation is the guard, and

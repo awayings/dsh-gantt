@@ -6,9 +6,9 @@ How to set up, test, run, and verify `dsh-gantt`.
 
 | Requirement | Version | Notes |
 | --- | --- | --- |
-| Node.js | `^22.19.0 \|\| >=24.0.0` (plugin `engines.node`); DSH `0.2.2-rc.1` requires `>=24.9.0` | The effective floor when running inside DSH is the harness's own. |
+| Node.js | `^22.19.0 \|\| >=24.0.0` (plugin `engines.node`); DSH `0.2.2-rc.x` requires `>=24.9.0` | The effective floor when running inside DSH is the harness's own. |
 | pnpm | latest (CI pins `latest`; the checked-in `pnpm-lock.yaml` is authoritative) | `corepack enable` or a standalone pnpm install. |
-| DeepSeek Harness | `0.2.2-rc.1` verified | `dsh --version`; install from `@deepseek-ai/dsh`. |
+| DeepSeek Harness | `0.2.2-rc.5` installed; `0.2.2-rc.1` was the last full acceptance | `dsh --version`; the verified set and its record are in [compatibility.md](compatibility.md#1--supported-set). |
 | Git | any recent version | Husky installs the static pre-commit hook on `pnpm install`. |
 
 There are no runtime dependencies: the host half uses Node built-ins, and the
@@ -403,7 +403,7 @@ The stored columns and their API field mapping are documented under
 [the task object](api.md#task-object); `GET /api/gantt/meta` reports the
 resolved path, schema version, and row count at runtime.
 
-### Schema version 9: one working tree plus reports, trajectory, work sessions, agents, and tags
+### Schema and data layers
 
 The tree data lives in `tasks`, one row per node, with `kind` marking the layer:
 
@@ -416,75 +416,18 @@ The tree data lives in `tasks`, one row per node, with `kind` marking the layer:
 Each row also carries the tracker metadata (`state`, `lane`, `dep`, `done_when`,
 `landing`, `estimate`, `category`, `inspiration`, `links`) and `source`
 (`tracker` | `manual`). A unique index on `(kind, ref)` (where `ref <> ''`) is
-the import's upsert key. `tracks` and `nodes` stay as import snapshots;
-`plan_blocks` and `day_plans` remain the time grid. Schema version 4 added
-`daily_briefs` (`plan_date` primary key, `generated_at`, `source`, `report`
-JSON), the persisted daily 该动 snapshots, plus `focus` (`session_id` primary
-key, `task_id` foreign key with `ON DELETE CASCADE`, `updated_at`) for the
-right-rail tab and assistant tools. The `focus` table is created by the base
-schema's `CREATE TABLE IF NOT EXISTS` without a schema-version bump, survives
-host restarts, and is cleared when its task is deleted. Schema version 5 adds
-`task_events` (`id`, `task_id` foreign key with `ON DELETE CASCADE`,
-`session_id`, `turn`, `action`, `detail`, `created_at`) with indexes on
-`(task_id, created_at)` and `(session_id, created_at)`; it is created on every
-open and has no data backfill. Schema version 6 adds `work_sessions`
-(`task_id` primary key with `ON DELETE CASCADE`, unique `session_id`,
-`created_at`, `updated_at`, indexed by session) for the task ⇄ content-dedicated
-conversation mapping, and rebuilds `task_events` with the widened `action`
-vocabulary (`create`/`update`/`complete`/`decompose`/`track`) because SQLite
-cannot alter a CHECK constraint in place. Both are idempotent and keep existing
-rows. Schema version 7 widens the `tasks.status` CHECK with `cancelled` by
-rebuilding the table in place (ids and the referencing `focus`/`task_events`/
-`work_sessions` rows are preserved; the rebuild runs with foreign keys off and
-re-enables them afterwards). Schema version 8 adds the task write-back columns
-`operator_id`, `completed_by_id`, and `report` (all `TEXT NOT NULL DEFAULT ''`)
-and the `agents` table (`id` primary key, unique `name`, `type` CHECK
-`human`/`ai-agent`, `role`, `description`, `details`, `endpoint`, timestamps);
-the table is created by `CREATE_SCHEMA` and the columns are appended by the
-migration, so both a fresh and an upgraded database are idempotent. Schema
-version 9 adds the task `tags` column (`TEXT NOT NULL DEFAULT '[]'`; a JSON
-array of at most 20 trimmed labels of at most 40 characters each, de-duplicated
-in order). It is appended by the migration like the earlier columns, and the v7
-status rebuild copies it too, so a fresh and an upgraded database agree. The
-rationale is in
-[personal-task-system.md](personal-task-system.md), the layering table in
-[compatibility.md](compatibility.md#4--data-model-layering-and-migration).
+the import's upsert key. `tracks` and `nodes` stay as import snapshots, and
+`plan_blocks`/`day_plans` remain the time grid. The current schema version is
+**11** (`SCHEMA_VERSION` in `src/host/store/db.js`).
+
+The full data-layer table, the v2→v11 history, the per-version upgrade notes,
+and the copy/verify steps for an older database are in
+[schema-migrations.md](schema-migrations.md). The domain rationale is in
+[personal-task-system.md](personal-task-system.md).
 
 The host also starts an in-process scheduler: a `setTimeout` to the next 08:00
 in the task-day zone recomputes today's report with `source: 'auto'`; the timer
 is unref'ed and disposed with the plugin, so it only runs while `dsh web` is up.
-
-#### Migrate a v2–v8 database
-
-The host runs the append-only migration when it opens a database whose
-`PRAGMA user_version` is below 9. A v2 database additionally gets the twelve
-`tasks` columns, the `(kind, ref)` index, and the one-time backfill of
-`tracks`/`nodes` into `tasks`; a v3 database keeps `tasks` untouched and gains
-`daily_briefs`; a v4 database keeps the tree and reports and gains only
-`task_events` (plus its indexes); a v5 database keeps every row and gains
-`work_sessions` plus the rebuilt `task_events` with the `track` action; a v6
-database is rebuilt in place to widen the `tasks.status` CHECK with `cancelled`,
-preserving every id and the `focus`/`task_events`/`work_sessions` rows that
-reference it (the rebuild runs with foreign keys disabled and they are
-re-enabled afterwards); a v7 database gains the three write-back columns and the
-`agents` table without touching existing task rows; a v8 database gains only
-the `tags` column. No event backfill runs.
-
-1. Stop `dsh web`, then copy the database aside:
-   `cp "$DSH_HOME/gantt/tasks.db" /tmp/tasks.v3.db` (also copy `-wal`/`-shm` if
-   present, or run `sqlite3 tasks.db 'PRAGMA wal_checkpoint(TRUNCATE)'` first).
-2. Start the new build / restart `dsh web`. No separate migration command
-   exists; opening the store performs it.
-3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `9` and `taskCount`
-   is unchanged on a v3/v4 upgrade. `GET /api/gantt/tree` still has the same
-   tree and now carries `dailyBrief`; `GET /api/gantt/brief` computes and caches
-   today's report; `GET /api/gantt/trajectory` returns an empty `events` array
-   until the first assistant-tool write.
-4. On a v2 upgrade, run the import once (`POST /api/gantt/plan/import`); it must
-   report the same track/node counts as the snapshot and must not duplicate rows
-   (the unique `(kind, ref)` index would reject a second copy).
-5. The upgrade is one-way. If it fails, restore the copy from step 1 and report
-   the error; do not hand-edit `PRAGMA user_version`.
 
 ### The task-tracker import
 
@@ -628,6 +571,11 @@ serving the old bytes.
 
 ## Verification procedure
 
+To verify a new DSH line, use [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md):
+that pass records itself under [notes/](notes/README.md) and is the only way the
+supported set in [compatibility.md](compatibility.md) changes. The checks below
+are the general project gate and the acceptance pass the runbook reuses.
+
 ### Automated
 
 ```sh
@@ -697,7 +645,7 @@ curl -s -H "Cookie: $COOKIE" "http://127.0.0.1:3080/api/gantt/work/team?sessionI
 Expected: every `today` field is the task-day date (`Asia/Shanghai` unless
 `DSH_GANTT_TZ` says otherwise), not necessarily the host's UTC date. `meta`
 returns `{ok:true, dbPath:"$DSH_HOME/gantt/tasks.db", engine:"node:sqlite",
-schemaVersion:9, kinds:[…], linkTypes:[…], endpoints:[…28 routes…]}`; `seed`
+schemaVersion:11, kinds:[…], linkTypes:[…], endpoints:[…28 routes…]}`; `seed`
 on an empty database inserts 13 demo tasks and returns
 `seeded:true, taskCount:13` plus the snapshot; `tree` returns the
 track roots with their imported children, a `brief` whose `lanes` has one entry
@@ -905,7 +853,7 @@ port, CORS setup, or API token.
 ### `node:sqlite`
 
 - `node:sqlite` is a Node built-in (`DatabaseSync`) and requires the Node
-  version declared in `engines.node`; `dsh` `0.2.2-rc.1` requires Node
+  version declared in `engines.node`; `dsh` `0.2.2-rc.x` requires Node
   `>=24.9.0`, so use the Node that runs DSH.
 - The API is synchronous; long transactions block the host event loop. Keep
   write transactions short (the store does).
@@ -938,7 +886,7 @@ generated, so status edits made later in the day do not move its picks. Press
 recomputes at the next 08:00 in the task-day zone only while `dsh web` is
 running. An empty
 window list usually means an `unknown` day kind with no plan blocks — import the
-day plan or classify the day. See `docs/compatibility.md` §5 for the full list.
+day plan or classify the day. See `docs/compatibility.md` §4 for the full list.
 
 ### The right-rail 甘特 tab is missing
 

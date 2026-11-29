@@ -20,8 +20,8 @@ origin allowlist is involved.
   `agents` operator registry, each task's `tags` label array, and the
   `knowledge_entries` store behind the gantt-long-run preset's knowledge pair.
   The domain model is in [personal-task-system.md](personal-task-system.md);
-  the migration in [compatibility.md](compatibility.md) and
-  [development.md](development.md#schema-version-9-one-working-tree-plus-reports-trajectory-work-sessions-agents-and-tags).
+  the schema history in [schema-migrations.md](schema-migrations.md) and
+  [development.md](development.md#schema-and-data-layers).
 
 Base URL: the origin printed by your own `dsh web` launch, for example
 `http://127.0.0.1:3080`.
@@ -838,7 +838,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
   "statuses": ["todo", "in_progress", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 9,
+  "schemaVersion": 11,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [

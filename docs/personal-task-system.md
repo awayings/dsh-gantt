@@ -9,7 +9,8 @@ runs them.
 
 This page is rationale, not reference: routes and payloads are in
 [api.md](api.md); schema, migration, and test layout in
-[development.md](development.md); known limitations in
+[development.md](development.md) and
+[schema-migrations.md](schema-migrations.md); known limitations in
 [compatibility.md](compatibility.md).
 
 ## Why one tree
@@ -86,7 +87,7 @@ Every row in `tasks` is a node of the tree. `kind` says where it came from:
 
 The importer writes the snapshots first, then materializes them into `tasks` in
 the same `BEGIN IMMEDIATE` transaction. A v2 database is backfilled once during
-the schema migration (see [compatibility.md](compatibility.md)); after that, each
+the schema migration (see [schema-migrations.md](schema-migrations.md)); after that, each
 import keeps both layers in step.
 
 ### Hierarchy rules from the tracker
@@ -347,7 +348,7 @@ an evening block, and the personal track rotates across 主攻/轮转/定义 wor
 selection layer is a deterministic heuristic, not the frozen M1–M3 solver; see
 [Not adopted](#not-adopted--deferred). It starts from the same per-track
 [frontier and next](#frontier-and-next) view, and the result drives the
-[Gantt page's 今日 view](#perspectives-all-active-frontier-next-today-done) and the
+[Gantt page's 今日 view](#perspectives-all-unfinished-active-frontier-next-today-done) and the
 [Today page](#day-plans-and-the-today-page) section.
 
 ### Windows
@@ -810,6 +811,7 @@ the same reason: they need a field or a scheduled job the plugin does not have.
 
 - [api.md](api.md) — the tree, daily brief, focus, assistant tools, decompose,
   schedule, context, and day routes.
-- [development.md](development.md) — schema, migration runbook, test layout.
-- [compatibility.md](compatibility.md) — v2→v4 migration, the optional
+- [development.md](development.md) — setup, schema and data layers, test layout.
+- [schema-migrations.md](schema-migrations.md) — v2→v11 history and upgrade steps.
+- [compatibility.md](compatibility.md) — supported DSH set, the optional
   assistant-tools and right-rail sidebar seams, and known limitations.

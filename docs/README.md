@@ -19,16 +19,28 @@ and a feature tour.
 
 | Document | Audience | Contents |
 | --- | --- | --- |
-| [development.md](development.md) | contributors | Prerequisites, setup, install, toolchain, quality gates, test layout, database, task-day clock, schema migration and import runbooks, dev loop, verification, troubleshooting |
+| [development.md](development.md) | contributors | Prerequisites, setup, install, toolchain, quality gates, test layout, schema and data layers, task-day clock, dev loop, verification, troubleshooting |
 | [api.md](api.md) | integrators | Complete JSON API reference: twenty-eight routes, auth, the extended task shape, frontier `brief` and the daily report, decompose/schedule/context, brief read/recompute, conversation focus, task trajectory, work-mode bindings, external agents and completion reports, tag-filtered tree/ready reads, assistant tools and background prompt context, request/response examples, errors |
-| [mcp.md](mcp.md) | integrators | The external-agent MCP server: stdio/HTTP transports, authentication, the ten tools with parameter and return schemas, worker identity and trajectory provenance, database path resolution, Kubernetes scope, troubleshooting |
+| [mcp.md](mcp.md) | integrators | The external-agent MCP server: stdio/HTTP transports, authentication, the twelve tools with parameter and return schemas, worker identity and trajectory provenance, database path resolution, Kubernetes scope, troubleshooting |
 | [worker-flow.md](worker-flow.md) | integrators, operators | How a worker joins the shared context store: pull-only model, per-client setup (Codex on macOS, Claude Code), the round loop, decomposition and provenance rules, round-closing discipline, failure modes, smoke tests |
 | [deployment.md](deployment.md) | operators | Deploying the two units of one release tarball: k3s same-Pod sidecar (topology, PVC layout, first install, sidecar-only vs full upgrade, rollback, schema contract), health checks, Claude Code/Codex client setup, token rotation, troubleshooting, legacy systemd appendix |
 | [remote-exec.md](remote-exec.md) | contributors, operators | The safety-gated SSH wrapper for host-side steps: guard rules, audit log, redaction, tests, and the Claude Code HTTP integration it serves |
-| [compatibility.md](compatibility.md) | maintainers | Supported DSH/Node set, harness seams with evidence (optional tools, right-rail sidebar, and systemPrompt services), rules, v2→v5 migration and data layering, limitations, verification |
+| [compatibility.md](compatibility.md) | maintainers | The compatibility contract: the supported DSH set and its record, harness seams with evidence (optional tools, right-rail sidebar, and systemPrompt services), rules, known limitations, and the re-verification pointer |
+| [schema-migrations.md](schema-migrations.md) | maintainers, operators | Schema history v2→v11: the data layers, per-version upgrade notes, and the copy/verify steps for an older database |
+| [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md) | maintainers | Re-verifying a DSH release: automated gate, seam re-read, compatibility checks, disposable-profile acceptance, GUI checklist, and the record plus contract update |
+| [notes/README.md](notes/README.md) | maintainers | Dated, append-only verification records and their index |
 | [personal-task-system.md](personal-task-system.md) | integrators, maintainers | The unified task tree and the system built on it: tracks/nodes/decomposed tasks, refs and provenance, state mapping, decomposition discipline, frontier/next, the daily 该动 report algorithm, predefined labels and manual tags, native-conversation assistant tools, task trajectory/protocol context, links, context export, deferred work |
 | [work-context.md](work-context.md) | integrators, maintainers | What a work-mode conversation sees: the static protocol section, the dynamic focus context (ancestor chain, focus detail including the description, trajectory), the `gantt_context` result, the workbench prompt editor, data sources, renderers, and the rules for adding a new context field |
 | [model-context.md](model-context.md) | integrators, maintainers | The combined model context with this plugin installed: the four request inputs, where `gantt:protocol` / `gantt:focus` / the six tools land relative to AGENTS.md, memory, skills and harness snapshots, a verified round timeline, the shared renderers, and how to inspect a real session |
+
+## Records
+
+[notes/](notes/README.md) holds the dated compatibility evidence: one file per
+pass or investigation, named `YYYY-MM-DD-<topic>.md`, never rewritten. The
+contract is [compatibility.md](compatibility.md); it is rewritten when a fact
+changes, and it points at the record that proved the fact. Plans that outlive a
+round go to `proposed/` on first use — the directory is not created ahead of
+need.
 
 ## Reference notes
 
@@ -47,4 +59,7 @@ policy.
 
 - Documentation is English; UI copy ships in English and Chinese.
 - `docs/` is lowercase. There is no `Docs/` directory.
+- The contract is rewritten; records are appended. A compatibility pass adds one
+  dated record under `notes/` and updates only the facts that changed in
+  `compatibility.md`.
 - Keep relative links valid when moving pages.

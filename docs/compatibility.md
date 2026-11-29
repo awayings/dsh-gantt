@@ -1,41 +1,34 @@
 # Compatibility
 
-Rules `dsh-gantt` holds on its supported `@deepseek-ai/dsh` release, and the
-evidence for each. Paths marked `dsh:` are read from the installed harness under
+The contract between `dsh-gantt` and the DSH release it runs on: the supported
+set, the harness seams it is allowed to rely on, the rules that keep those seams
+valid, and the known limits. This page is **rewritten** when a fact changes. It
+is not a release log, a migration manual, or a verification checklist:
+
+- Schema history and data layers: [schema-migrations.md](schema-migrations.md).
+- Re-verification procedure: [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md).
+- Dated evidence: [notes/](notes/README.md).
+
+Paths marked `dsh:` are read from the verified harness package under
 `/data/app/node_modules/@deepseek-ai/`; unmarked paths are in this repository.
 Source wins over this page.
 
-Last verified: **2026-11-16** (`dsh-gantt` `1.5.0`; installed dsh
-`0.2.2-rc.1`, Node `v24.22.2`). The `1.2.0` Today page and tracker import were
-verified by the automated gate and the disposable-profile host acceptance pass;
-the `1.3.0` unified task tree added the schema-v3 migration and was verified by
-the automated gate plus the real-database migration check; the `1.4.0` daily
-brief and perspectives add the schema-v4 migration; the `1.5.0` round refactors
-the source into `src/host/` + `src/client/` (rolldown bundle into `lib/client.js`)
-and moves the AI workflow to native conversations (right-rail tab + host
-assistant tools with per-conversation focus); the previous round added the
-schema-v5 `task_events` trajectory, automatic session/turn provenance, and the
-background assistant protocol context; the work-mode round adds schema-v6
-`work_sessions`, the `gantt_track`/`gantt_create_task` round-closing tools, and
-the `gantt-work` workbench tab; the cancelled-status round adds schema-v7
-(`tasks.status` widened with `cancelled`, excluded from rollups/stats) and
-conversation titles on trajectory rows, covered by the same gate; the
-page-restore round adds the sessionStorage main-panel marker and stops a no-op
-build from rewriting the artifact (which used to reload open pages). The tags
-round adds schema-v9 `tasks.tags`, the dialog tag editor, and row chips; the
-label-filter round unifies the predefined status/perspective views and the
-manual tags into one union label row (persisted as page-state v4) and adds
-`?tags=&mode=` filtering to the tree and ready reads plus the MCP ready tool,
-with their tests. The manual GUI checklist is in `docs/development.md` and had
-not been run at that date.
-
 ## 1 · Supported set
+
+| Field | Value |
+| --- | --- |
+| Verified DSH release | `0.2.2-rc.1` |
+| Last full acceptance | 2026-11-16 · plugin `1.5.0` · Node `v24.22.2` · [record](notes/2026-11-16-dsh-0.2.2-rc.1.md) |
+| Installed on this host | dsh `0.2.2-rc.5` · plugin `1.8.9` · Node `v24.22.2` · [state note](notes/2026-11-29-dsh-0.2.2-rc.5.md) |
+| Re-verify | [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md) |
 
 1. **Support dsh `0.2.2-rc.1`.** The plugin has no `engines.dsh` and no
    `@deepseek-ai/dsh*` peer dependency; it declares only `engines.node`
    (`^22.19.0 || >=24.0.0`). DSH `0.2.2-rc.1` itself requires Node
    `>=24.9.0` (`dsh: dsh/package.json:179`), the effective floor when running
-   the plugin inside DSH.
+   the plugin inside DSH. The installed `0.2.2-rc.5` is newer than the verified
+   release and is not part of the supported set until the runbook passes; the
+   automated gate alone does not widen it.
 2. **Zero runtime dependencies.** The host half uses Node built-ins
    (`node:sqlite`, `node:crypto`, `node:fs`, `node:path`, `node:os`); the client
    half uses the React and harness services supplied by the DSH client module
@@ -44,12 +37,12 @@ not been run at that date.
    `require`.
 3. **Limitation — one verified line.** There is no compatibility matrix or
    automated multi-version CI. Compatibility is verified manually against the
-   installed line (§6); a newer DSH release is unverified until that pass is
+   installed line (§5); a newer DSH release is unverified until that pass is
    repeated.
 
 ## 2 · Harness seams
 
-*What this plugin is allowed to rely on.*
+*What this plugin is allowed to rely on: harness services, the client shell, and the runtime platform.*
 
 1. **Client chunk contract `window.__ModuleLoader__.load({ id, factory })`.**
    The loader is defined by the harness (`dsh:
@@ -95,7 +88,8 @@ not been run at that date.
    module is a Node built-in, so no dependency is declared. WAL and
    `foreign_keys = ON` are set on open; the file is created under
    `$DSH_HOME/gantt/tasks.db` (or `DSH_GANTT_DB`). The schema is versioned with
-   `PRAGMA user_version`; see §4 for the v2→v4 migration.
+   `PRAGMA user_version`; the history and per-version steps are in
+   [schema-migrations.md](schema-migrations.md).
 6. **The importer reads the task-tracker directory from the local filesystem.**
    `POST /api/gantt/plan/import` reads `SCHEDULE.md`, `TREE.md`, and
    `daily/YYYY-MM-DD.md` under the configured directory and writes only to
@@ -280,130 +274,7 @@ not been run at that date.
    The plugin itself calls no model; its protocol contribution is prompt text,
    not a model call.
 
-## 4 · Data model layering and migration
-
-Schema version 11 adds the `dispatch_notices` ledger behind the remote
-completion notice; schema version 10 adds the `knowledge_entries` table behind
-the gantt-long-run
-preset's knowledge pair; schema version 9 adds the task `tags` column (a JSON
-array of manual labels);
-version 8 adds the task write-back columns `operator_id`, `completed_by_id`, and
-`report` plus the `agents` operator registry; version 7
-widens the task status vocabulary with `cancelled`; version 6 adds the task ⇄
-content-dedicated conversation mapping and the `track`
-trajectory action; version 5 had added the append-only task trajectory; version 4 had added the persisted daily brief report; version 3
-had already unified the plugin's two previous datasets into one working tree. `tracks`/`nodes` remain as import
-snapshots, and the importer materializes them into `tasks` in the same
-transaction; the domain model is in `docs/personal-task-system.md`.
-
-**v10 → v11 upgrade:** the base schema creates `dispatch_notices` (`id` primary
-key, `task_id` referencing `tasks` with `ON DELETE CASCADE`, `session_id`,
-`status` defaulting to the empty arm marker, `agent_name`, `created_at`,
-nullable `completed_at`/`delivered_at`, `outcome` checking `steered`/`expired`,
-indexed on pending rows). The table is created by the unconditional
-`CREATE_SCHEMA` pass at open; the migration only bumps `PRAGMA user_version`
-to 11 and touches no existing row. A deleted task cascades its notices away;
-the task tree and `task_events` remain the state authority, so a lost or
-duplicated notice degrades to the pre-notice behavior (the dispatcher reads
-the trajectory) instead of corrupting any state. The plugin and `gantt-mcp`
-must upgrade together — `openDatabase` refuses a schema newer than the build —
-which is the same release-tarball contract [deployment.md](deployment.md)
-already documents.
-
-**v9 → v10 upgrade:** the base schema creates `knowledge_entries` (`id` primary
-key, `kind` CHECK `lesson`/`feedback`/`note`, `title`, `content`, `task_id`
-referencing `tasks` with `ON DELETE SET NULL`, `tags` JSON array, `session_id`,
-`turn`, timestamps, indexed by task and kind). No existing row is touched; the
-migration only bumps `PRAGMA user_version` to 10. Deleting a task clears the
-link instead of the row, so a lesson outlives its task. A future `tasks` rebuild
-must again disable foreign keys while preserving ids — the v6 → v7 pattern — so
-the `knowledge_entries.task_id` links keep resolving.
-
-**v8 → v9 upgrade:** the migration appends `tags TEXT NOT NULL DEFAULT '[]'` to
-`tasks` (a JSON array of at most 20 trimmed labels of at most 40 characters
-each, de-duplicated in order). Existing rows read as `[]`; no backfill runs and
-the tree, trajectory, focus, and work-session rows are untouched. The migration
-bumps `PRAGMA user_version` to 9.
-
-**v7 → v8 upgrade:** the base schema creates `agents` (`id` primary key, unique
-`name`, `type` CHECK `human`/`ai-agent`, `role`, `description`, `details`,
-`endpoint`, timestamps) and the migration appends the three task columns with
-empty defaults. Existing task rows, trajectory, focus, and work-session rows are
-untouched; the migration bumps `PRAGMA user_version` to 8 with no backfill.
-
-**v6 → v7 upgrade:** the migration rebuilds `tasks` with the status CHECK
-widened to `todo`/`in_progress`/`blocked`/`done`/`cancelled`, copying every
-column and row and recreating the `(parent_id, sort_order, created_at)` and
-`(kind, ref)` indexes. Foreign keys are disabled only for the rebuild so the
-`focus`, `task_events`, and `work_sessions` rows that reference `tasks` are not
-cascade-deleted; re-enabling them leaves `PRAGMA foreign_key_check` empty. The
-migration bumps `PRAGMA user_version` to 7; no status or event backfill runs.
-When the same open continues to v9, the rebuild also copies the three write-back
-columns and the `tags` column added just before it, so a v6 database reaches v9
-intact.
-
-**v5 → v6 upgrade:** the base schema adds `work_sessions` (`task_id` primary
-key with `ON DELETE CASCADE`, unique `session_id`, `created_at`, `updated_at`,
-indexed by session) and recreates `task_events` with the widened `action`
-CHECK (`create`/`update`/`complete`/`decompose`/`track`), copying every row and
-recreating both indexes; the migration bumps `PRAGMA user_version` to 6. It
-touches neither `tasks` nor the snapshot tables, and there is no backfill.
-
-**v4 → v5 upgrade:** the base schema creates `task_events` (`id`, `task_id`
-foreign key with `ON DELETE CASCADE`, `session_id`, `turn`, `action`, `detail`,
-`created_at`) with indexes on `(task_id, created_at)` and
-`(session_id, created_at)`, and the migration only bumps `PRAGMA user_version`
-to 5. It does **not** touch `tasks`, the snapshot tables, `focus`, or
-`daily_briefs`, and there is no event backfill: existing tasks start with an
-empty trajectory and events accumulate from the next assistant-tool write.
-
-**v3 → v4 upgrade:** the base schema creates the `daily_briefs` table
-(`plan_date` primary key, `generated_at`, `source`, `report` JSON) and the
-migration only bumps `PRAGMA user_version` to 4. It does **not** re-materialise
-the snapshot tables or touch `tasks`: a v3 database keeps its tree byte for
-byte, and no report backfill is needed because an absent report is computed on
-read. The `focus` table (`session_id` primary key, `task_id` foreign key with
-`ON DELETE CASCADE`, `updated_at`) is also created by the base schema's
-`CREATE TABLE IF NOT EXISTS`, so existing v4 databases gain it on the next open
-without a schema-version bump. Focus rows survive restarts and disappear with
-the task they point at.
-
-**v2 → v5 upgrade (append-only, run once when the host opens the database):**
-
-1. The migration adds 12 columns to `tasks` — `kind`, `ref`, `state`, `lane`,
-   `dep`, `done_when`, `landing`, `estimate`, `category`, `inspiration`,
-   `links`, `source` — each `NOT NULL DEFAULT`, so existing rows stay valid; the
-   migration then records the current schema version.
-2. It adds the unique index `idx_tasks_ref ON tasks(kind, ref) WHERE ref <> ''`
-   that makes `(kind, ref)` the import upsert key.
-3. A **one-time backfill** materializes the existing `tracks`/`nodes` rows into
-   `tasks`. Without it a real v2 database would have snapshots but no tree: the
-   v2 store never wrote task rows for imported data. Track rows become
-   `kind='track'` roots (title = name, description = blocker); node rows become
-   `kind='node'` children of their dot-id parent (description = `done_when`);
-   state, lane, dependency, and `done_when` are copied, and dates that the
-   snapshots left `NULL` are filled as `start = today`, `end = today` (or the
-   start date when it is in the future).
-4. The column/index steps are guarded by their own existence and the backfill
-   by `user_version < 3`; the migration handles a v1 empty database, a v2
-   imported one, a v3 database (tree kept, reports added), and a v4 database
-   (reports kept, trajectory added), and re-opening a v5 database changes
-   nothing.
-5. The upgrade is one-way. To keep a downgrade path, stop `dsh web` and copy
-   `tasks.db` (plus `-wal`/`-shm` if present) before opening the new build.
-
-**Layers after migration:**
-
-| Layer | Tables | Read by |
-| --- | --- | --- |
-| Working tree | `tasks` | Gantt page (`/tree`), Today page (`/day` nodes/tracks), context export |
-| Import snapshot | `tracks`, `nodes` | Importer only (idempotency and provenance) |
-| Time grid | `plan_blocks`, `day_plans` | Today page (`/day`) |
-| Daily brief reports | `daily_briefs` | `/brief`, `/tree` `dailyBrief`, `/day` `brief`, context `## 今日窗口` |
-| Conversation focus | `focus` | Right-rail tab (`/focus` routes), assistant `gantt_context` |
-| Task trajectory | `task_events` | `/trajectory`, `gantt_context` `## 任务轨迹（会话与轮次）`, right-rail panel |
-
-## 5 · Limitations
+## 4 · Limitations
 
 - **No auto-scheduler.** The tracker's scheduling meta-tasks M1–M3 are frozen
   (`RULES.md:341-351`). The daily brief productises the M3 direction only as a
@@ -486,76 +357,10 @@ the task they point at.
   paint, layout, and theme inheritance need the manual GUI checklist in
   `docs/development.md`.
 
-## 6 · Verification
+## 5 · Re-verification
 
-- **Check — syntax:** `pnpm run verify` (`node --check` on every source, test,
-  and script file).
-- **Check — build:** `pnpm run build` produces `lib/client.js`; the e2e suite
-  rebuilds it and asserts the single-loader / no-top-level-module-syntax
-  artifact contract.
-- **Check — behavior and coverage:** `pnpm run check` (lint + typecheck +
-  coverage + e2e; per-file thresholds in `vitest.config.ts`, the end-to-end
-  suite in `tests/e2e/`).
-- **Check — schema migration:** open a copy of a v2, v3, v4, v5, v6, v7, v8,
-  v9, or v10 database with the current build and assert `GET /api/gantt/meta`
-  returns `schemaVersion: 11`.
-  A v2 copy must materialize the imported tree once (track/node counts match the
-  snapshots, `(kind, ref)` rows do not duplicate); a v3 copy must keep `tasks`
-  unchanged and only gain `daily_briefs`; a v4 copy must keep the tree and
-  reports and only gain `task_events` plus its two indexes; a v5 copy must keep
-  every row and gain `work_sessions` plus the rebuilt `task_events` with the
-  `track` action; a v6 copy must keep every row while gaining the `cancelled`
-  status, the write-back columns, and the `tags` column; a v7 copy must keep
-  every row while gaining the three write-back columns, the `agents` table, and
-  the `tags` column; a v8 copy must keep every row and gain only `tags`; a v9
-  copy must keep every row and gain only `knowledge_entries`; a v10 copy must
-  keep every row and gain only `dispatch_notices`. All also
-  gain the additive `focus` table. Then read `/api/gantt/brief` and assert the report is
-  computed and cached for today, `/api/gantt/focus?sessionId=…` returns
-  `taskId: null` on a fresh database, and `/api/gantt/trajectory` returns an
-  empty `events` array before any assistant-tool write.
-- **Check — dispatch notices:** with a disposable profile and a fake
-  `agents` registry, delegate a task (`gantt_delegate`), confirm the armed row
-  in `dispatch_notices`, complete it through the MCP surface
-  (`report_completion`), and confirm the drainer steers one message into the
-  dispatching conversation and marks the row `steered`; a conversation that is
-  not resident stays pending and the notice expires after the cutoff.
-- **Check — task-day clock:** with the host in UTC, assert the `today` fields in
-  `/tree`, `/day`, and `/brief` match the `Asia/Shanghai` date (not the UTC
-  date late in the UTC evening), then restart with `DSH_GANTT_TZ=UTC` and
-  assert they follow UTC; an invalid override must fall back to
-  `Asia/Shanghai`, not fail.
-- **Check — live registrations:** `cordis_inspect_query` → Client
-  `Slots.listSubTree` with `root: "sidebar.panellist"` and `root: "main"`.
-- **Check — install and host API:** the disposable-profile procedure in
-  `docs/development.md` (`DSH_HOME=/tmp/…`,
-  `dsh plugin --profile web add <abs path>`, `dsh web --no-open`, then
-  `/api/gantt/meta` (schema version 11, twenty-eight endpoints), `/api/gantt/seed`,
-  `/api/gantt/tree` (including `brief` and `dailyBrief`), `/api/gantt/plan/import`
-  with a fixture directory, `/api/gantt/day` (including `brief`),
-  `/api/gantt/task/decompose`, `/api/gantt/task/schedule`,
-  `/api/gantt/context` (including `## 今日窗口`), `/api/gantt/brief`,
-  `/api/gantt/brief/compute`, `/api/gantt/trajectory`, a work round trip
-  (`GET /api/gantt/work?taskId=…` returns `cwd` and a null `sessionId`, then
-  `POST /api/gantt/work/session` binds one and a repeated GET returns it),
-  `/api/gantt/work/skills`, `/api/gantt/work/team`, plus a focus round trip:
-  `POST /api/gantt/focus/set` with a task id, then `GET /api/gantt/focus` for
-  the same `sessionId` returns it and clearing returns `taskId: null`).
-- **Check — assistant tools:** `tests/host/tools.spec.js` covers the six
-  definitions, reference resolution, per-session context, round tracking,
-  sibling creation, idea capture, and registration no-op; the live check is a
-  native
-  conversation: focus a task in the right-rail tab, ask the model to decompose
-  it, and confirm the children appear in the tree and the parent/child events
-  appear in `/api/gantt/trajectory` with the conversation's session id and
-  turn; a round with no tree write must record a `track` event.
-- **Check — background context:** with `systemPrompt` present, a focused
-  conversation should show the `gantt:protocol` section and a
-  `gantt:focus` runtime-context snapshot containing the ancestor chain and
-  recent trajectory; changing no focus state must not append a new snapshot.
-  Without `systemPrompt`, the plugin must still start and the tools/API work.
-- **Check — rendering:** the manual GUI checklist in `docs/development.md`.
-- **Procedure — add a supported DSH line:** install that release in a
-  disposable profile, run the automated gate, run the install/host acceptance
-  pass, run the manual GUI checklist, then update §1 and the "Last verified"
-  line here.
+A DSH upgrade is not supported until [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md)
+passes and a dated record is added under [notes/](notes/README.md). The record
+carries the versions, the checks run, the result, and any seam drift; this page
+then gets only the facts that changed (verified release, date, and any seam,
+rule, or limitation edit).

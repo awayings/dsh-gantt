@@ -111,7 +111,7 @@ DSH_GANTT_DB=/absolute/path/to/tasks.db DSH_GANTT_TZ=Asia/Shanghai dsh web
 
 ### Schema 版本与表角色
 
-Schema 首次激活时创建、打开时原地升级，当前版本 **11**：v9 给 `tasks` 加 `tags` 标签列，v10 加 `knowledge_entries` 知识表，v11 加 `dispatch_notices` 远程完成通知账本；更早的库（v1–v10）在打开时逐步迁上来（迁移与一次性回填见 [docs/compatibility.md](docs/compatibility.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `blocked` / `done` / `cancelled`；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
+Schema 首次激活时创建、打开时原地升级，当前版本 **11**：v9 给 `tasks` 加 `tags` 标签列，v10 加 `knowledge_entries` 知识表，v11 加 `dispatch_notices` 远程完成通知账本；更早的库（v1–v10）在打开时逐步迁上来（迁移与一次性回填见 [docs/schema-migrations.md](docs/schema-migrations.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `blocked` / `done` / `cancelled`；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
 
 `tasks` 是唯一工作树：`kind='track'` 的六条导入支线做根、`kind='node'` 的导入 Hermes 节点、`kind='task'` 的手工与拆解任务。每行带 tracker 的 `ref` / `state` / `lane` / `dep` / `done_when` / `landing` / `estimate` / `category` / `inspiration`，插件的 `links` / `tags`，以及外部执行写回列 `operator_id` / `completed_by_id` / `report`；导入行 `(kind, ref)` 唯一，重导即 upsert，撞键 409。
 
@@ -391,7 +391,10 @@ host 插件在 tools 服务上为**每个会话**注册六个助手工具；写�
 - [docs/worker-flow.md](docs/worker-flow.md) — 外部 worker 如何经 MCP 拉上下文、拆解、收尾
 - [docs/deployment.md](docs/deployment.md) — 插件与 MCP sidecar 的 k3s 同 Pod 部署、升级/回滚、schema 契约、Claude Code / Codex 客户端
 - [docs/remote-exec.md](docs/remote-exec.md) — 守卫式 SSH 包装：规则、审计日志、测试
-- [docs/compatibility.md](docs/compatibility.md) — 支持集、harness 接缝、限制
+- [docs/compatibility.md](docs/compatibility.md) — 兼容契约：支持集、harness 接缝、限制
+- [docs/schema-migrations.md](docs/schema-migrations.md) — schema v2→v11 历史、数据分层与升级步骤
+- [docs/runbooks/dsh-upgrade.md](docs/runbooks/dsh-upgrade.md) — DSH 新版本的复验流程
+- [docs/notes/README.md](docs/notes/README.md) — 按日期追加的兼容性验证记录
 - [docs/personal-task-system.md](docs/personal-task-system.md) — 统一任务树模型、拆解纪律、前沿/next、每日该动、助手工具、轨迹与协议上下文
 - [docs/work-context.md](docs/work-context.md) — 工作模式会话看到的上下文
 - [docs/model-context.md](docs/model-context.md) — 组合后的模型上下文全景
