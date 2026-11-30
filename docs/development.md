@@ -596,9 +596,9 @@ dsh --profile web --dump-config | grep -A2 gantt
 # composes:  - id: gantt / name: '@local/dsh-gantt'
 
 dsh web --no-open                           # prints http://127.0.0.1:3080/?token=…
-# Open the tokenized URL once (sets the dsh-auth cookie), copy the cookie value
-# from DevTools → Network, then:
-COOKIE='dsh-auth=<value>'
+# Open the tokenized URL once. The cookie name carries a per-instance suffix
+# (dsh-auth-<suffix>); copy the whole "name=value" pair from DevTools → Network:
+COOKIE='dsh-auth-<suffix>=<value>'
 curl -s -H "Cookie: $COOKIE" http://127.0.0.1:3080/api/gantt/meta
 # Optional demo tree, only on a fresh database (use a second DSH_GANTT_DB file
 # if you also want to check the import below without mixing the two):

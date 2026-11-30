@@ -9,9 +9,11 @@ is not a release log, a migration manual, or a verification checklist:
 - Re-verification procedure: [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md).
 - Dated evidence: [notes/](notes/README.md).
 
-Paths marked `dsh:` are read from the verified harness package under
+Paths marked `dsh:` are read from the installed harness package under
 `/data/app/node_modules/@deepseek-ai/`; unmarked paths are in this repository.
-Source wins over this page.
+Source wins over this page. Client packages ship readable `src/`; their
+`lib/client.js` is a generated one-line bundle, so client citations name source
+symbols, never bundle line numbers.
 
 ## 1 · Supported set
 
@@ -19,7 +21,8 @@ Source wins over this page.
 | --- | --- |
 | Verified DSH release | `0.2.2-rc.1` |
 | Last full acceptance | 2026-11-16 · plugin `1.5.0` · Node `v24.22.2` · [record](notes/2026-11-16-dsh-0.2.2-rc.1.md) |
-| Installed on this host | dsh `0.2.2-rc.5` · plugin `1.8.9` · Node `v24.22.2` · [state note](notes/2026-11-29-dsh-0.2.2-rc.5.md) |
+| Installed on this host | dsh `0.2.2-rc.5` · plugin `1.8.9` · Node `v24.22.2` · [partial pass](notes/2026-11-30-dsh-0.2.2-rc.5.md) |
+| Seams re-read | 2026-11-30 · dsh `0.2.2-rc.5` · [partial pass](notes/2026-11-30-dsh-0.2.2-rc.5.md) |
 | Re-verify | [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md) |
 
 1. **Support dsh `0.2.2-rc.1`.** The plugin has no `engines.dsh` and no
@@ -47,8 +50,8 @@ Source wins over this page.
 1. **Client chunk contract `window.__ModuleLoader__.load({ id, factory })`.**
    The loader is defined by the harness (`dsh:
    dsh-client-modules/lib/index.js:521`) and every client package uses the same
-   shape (for example `dsh: dsh-client-locale/lib/client.js:1`).
-   `lib/client.js:1` (the built artifact) follows it; the loader factory is
+   shape (for example `dsh: dsh-client-locale/lib/client.js:2`).
+   The built artifact follows it (`lib/client.js:2`); the loader factory is
    declared once in `scripts/build-client.mjs` around the `src/client/` bundle.
    The package must keep `exports["./client"]` pointing at that artifact: the
    harness resolves it through `clientExportOf` (`dsh:
@@ -66,17 +69,18 @@ Source wins over this page.
    via `src/host/routes/http.js`.
 3. **A sidebar entry id selects the keyed `main` page.** The sidebar renders
    `sidebar.panellist` entries and calls `ctx.layout.selectPanel(id)`
-   (`dsh: dsh-client-ui-sidebar/lib/client.js:223,719-720`); the layout renders
+   (`dsh: dsh-client-ui-sidebar/src/client/index.ts:83`); the layout renders
    the `main` slot with `entryKey: panelId`
-   (`dsh: dsh-client-ui-layout/lib/client.js:127`) and `selectPanel` throws when
-   no `main` entry has that key (`.../client.js:523`). The two registrations
+   (`dsh: dsh-client-ui-layout/src/client/AppFrame.tsx:49`) and `selectPanel`
+   throws when no `main` entry has that key
+   (`dsh: dsh-client-ui-layout/src/client/service.ts:74`). The two registrations
    therefore must use the same id: `gantt`/`gantt` and `today`/`today`.
 4. **Client services `slots` and `locale`.**
    `ctx.slots` is the renderer-owned `SlotRegistry` (`dsh:
    dsh-client-ui-renderer/lib/types/client/index.d.ts:27`, `register`/`inject`
    at `.../client/registry.d.ts:85,111`). `sidebar.panellist` is rendered by the
-   sidebar (`dsh: dsh-client-ui-sidebar/lib/client.js:228`), `main` by the
-   layout (`dsh: dsh-client-ui-layout/lib/client.js:127`). The locale service
+   sidebar (`dsh: dsh-client-ui-sidebar/src/client/PanelIcon.tsx:11`), `main` by
+   the layout (`dsh: dsh-client-ui-layout/src/client/AppFrame.tsx:49`). The locale service
    provides `register`/`bind`/`getSnapshot`/`subscribe` (`dsh:
    dsh-client-locale/lib/types/client/index.d.ts:136-219`). The client half
    injects these two services, and `package.json` `dsh.client.inject` names the
@@ -153,17 +157,17 @@ Source wins over this page.
    working.
 12. **The selected global `main` panel is shell state, and a client reload
    drops it.** The shell renders one keyed `main` entry (`dsh:
-   dsh-client-ui-layout/lib/client.js:127`) and keeps the selection in the
+   dsh-client-ui-layout/src/client/AppFrame.tsx:49`) and keeps the selection in the
    layout store's memory; it resets a selection whose key is no longer
-   registered (`retainMainPanels`, `dsh: dsh-client-ui-layout/lib/client.js:464-465`).
+   registered (`retainMainPanels`, `dsh: dsh-client-ui-layout/src/client/index.ts:180-189`).
    client-hmr replaces an entry when its bundle is rebuilt (`dsh:
-   dsh-client-hmr/lib/client.js:272` → `dsh: dsh-client-modules/lib/client.js:492-499`),
+   dsh-client-hmr/src/client/index.ts:54` → `dsh: dsh-client-modules/src/client/entries.ts:137`),
    and a full browser reload starts with no selection. `src/client/panel-session.js`
    relies on two public faces to survive both: `ctx.get("layout").panelInfo`
    snapshots (read the selected id) and `layout.selectPanel(id)` (select the
    remembered `gantt`/`today` key once the keyed entries are registered again).
    Both are also the sidebar's faces (`dsh:
-   dsh-client-ui-sidebar/lib/client.js:719-720`), so they stay within the
+   dsh-client-ui-sidebar/src/client/index.ts:83`), so they stay within the
    supported set; a host without a usable layout service keeps the conversation,
    and a stale marker (older than 15 s) is dropped instead of restoring an old
    page.
@@ -194,10 +198,11 @@ Source wins over this page.
     dsh-agent/src/runtime-types.ts:252-261`). The steered message is a frozen
     literal `{ id, role: 'user', content, source }` with the plugin producer
     source `{ kind: 'dsh-gantt', form: 'relay' }`, built without importing
-    `@deepseek-ai/dsh-llm`: the package's `createUserMessage` is
-    `deepFreeze(structuredClone({ …input, role: 'user', id }))` (`dsh:
-    dsh-llm/src/message.ts:246-254`), so a locally built frozen literal is
-    shape-identical, and the source map is merge-extensible by design — "user
+    `@deepseek-ai/dsh-llm`: the package's `createUserMessage` supplies
+    `role: 'user'` and `createMessage` returns
+    `deepFreeze(structuredClone({ …input, id }))` (`dsh:
+    dsh-llm/src/message.ts:221-228,246-254`), so a locally built frozen literal
+    is shape-identical, and the source map is merge-extensible by design — "user
     messages carry any producer's kind, and consumers fall through unknown
     kinds" (`dsh: dsh-llm/src/message.ts:112-116`). A host without the
     `agents` service never resolves the injection: the drainer is absent and
@@ -208,7 +213,7 @@ Source wins over this page.
 
 1. **The client artifact stays one file; its sources are modules.** DSH derives
    the client artifact revision from `exports["./client"]` metadata only —
-   mtime, ctime, size (`dsh: dsh-client-modules/lib/index.js:222`) — and serves
+   mtime, ctime, size (`dsh: dsh-client-modules/lib/index.js:222-228`) — and serves
    chunks with `public, max-age=31536000, immutable` (`dsh:
    dsh-client-modules/lib/index.js:188`). Splitting the *entry* into
    runtime-loaded chunks would leave the revision unchanged and the browser on

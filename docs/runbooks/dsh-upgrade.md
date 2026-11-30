@@ -83,7 +83,7 @@ only gains `daily_briefs`; a v4 copy keeps the tree and reports and only gains
 copy keeps every row while gaining `cancelled`, the write-back columns, and
 `tags`; a v7 copy keeps every row while gaining the write-back columns, the
 `agents` table, and `tags`; a v8 copy keeps every row and gains only `tags`; a
-v9 copy keeps every row and gains only `knowledge_entries`; a v10 copy keeps
+v9 copy keeps every row and gains `knowledge_entries`; a v10 copy keeps
 every row and gains only `dispatch_notices`. Every copy also gains the additive
 `focus` table. `/api/gantt/brief` must compute and cache today's report, and
 `/api/gantt/trajectory` must return an empty `events` array before any
@@ -101,8 +101,9 @@ dsh --profile web --dump-config | grep -A2 gantt
 dsh web --no-open
 ```
 
-Open the printed tokenized URL once, copy the `dsh-auth` cookie, and run the
-pass. Two values in that page go stale as the schema grows: `meta` must return
+Open the printed tokenized URL once, copy the session cookie (its name carries
+a per-instance suffix, `dsh-auth-<suffix>`), and run the pass. Two values in
+that page go stale as the schema grows: `meta` must return
 `schemaVersion: 11`, and the endpoint catalog must contain 28 routes.
 
 ## 6 · Manual GUI checklist

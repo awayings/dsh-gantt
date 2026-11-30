@@ -5,20 +5,22 @@ existing authenticated `/api` channel: no second port, token, CORS setup, or
 origin allowlist is involved.
 
 - The browser half calls these routes with its normal session cookie.
-- A terminal `curl` must send the same `dsh-auth` session cookie: open the
-  tokenized URL printed by `dsh web` once, then copy the `Cookie` request
-  header from an authenticated `/api` request (browser DevTools → Network).
+- A terminal `curl` must send the same session cookie: open the tokenized URL
+  printed by `dsh web` once, then copy the whole `Cookie` request header from an
+  authenticated `/api` request (browser DevTools → Network). Its name carries a
+  per-instance suffix (`dsh-auth-<suffix>`), so copy name and value verbatim.
   Treat that cookie as a credential.
 - Requests and responses are JSON. Responses carry `cache-control: no-store`
   and `x-content-type-options: nosniff`.
 - The page's **API** button shows the resolved database path and this endpoint
   catalog at runtime (`GET /api/gantt/meta`).
-- The schema is version 10: one working tree in `tasks` (track roots, imported
+- The schema is version 11: one working tree in `tasks` (track roots, imported
   nodes, decomposed and manual tasks), the persisted daily brief report,
   per-conversation `focus` rows, the append-only `task_events` trajectory, the
   `work_sessions` mapping from a task to its dedicated main conversation, the
-  `agents` operator registry, each task's `tags` label array, and the
-  `knowledge_entries` store behind the gantt-long-run preset's knowledge pair.
+  `agents` operator registry, each task's `tags` label array, the
+  `knowledge_entries` store behind the gantt-long-run preset's knowledge pair,
+  and the `dispatch_notices` ledger behind remote completion notices.
   The domain model is in [personal-task-system.md](personal-task-system.md);
   the schema history in [schema-migrations.md](schema-migrations.md) and
   [development.md](development.md#schema-and-data-layers).
