@@ -49,6 +49,11 @@ notes about DeepSeek Harness internals (context assembly, instructions, memory,
 compaction, extension points). They are background reading for maintainers, not
 plugin documentation and not a compatibility contract.
 
+[reference/dsh-isolation.md](reference/dsh-isolation.md) (Chinese, like the notes
+above) maps what each capability is keyed on — cwd, project root, session, git
+branch, preset — and what is resident in context versus read on demand, then
+applies it to separating one person's roles across three workspaces.
+
 ## Contributing
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) covers the workflow — commits, the local
