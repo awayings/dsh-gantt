@@ -42,8 +42,9 @@ Two consequences matter for this plugin:
 
 The `gantt_context` tool is the mid-round read. It renders the same chain and
 detail with a stats header and a longer trajectory window; with no focus it
-falls back to the two-level whole-tree overview, and its `id` parameter drills
-one level below any parent task. See
+falls back to the one-level whole-tree overview (each root with its child count
+and in-progress/overdue tally), and its `id` parameter drills one level below
+any parent task. See
 [work-context.md](work-context.md#gantt_context-result) for the exact layout.
 
 ## Round timeline, end to end
@@ -122,7 +123,7 @@ The runtime context and the tool result deliberately share renderers:
 focus + tasks ────┤
                   └─ contextMarkdown (src/host/tools.js) ──────→ gantt_context result
                                     │
-                                    └─ (no focus) two-level tree overview; `id` drills one level down
+                                    └─ (no focus) one-level tree overview; `id` drills one level down
 ```
 
 Both call `renderFocusChain`, `renderFocusDetail`, and `renderTrajectory` from

@@ -85,16 +85,17 @@ describe('gantt assistant tools', () => {
     expect(context.output.render({}, value)).toEqual([{ type: 'text', text: value.markdown }])
   })
 
-  it('falls back to the two-level overview when the conversation has no focus', async () => {
-    const { track, node, task } = focusTask()
+  it('falls back to the one-level overview when the conversation has no focus', async () => {
+    const { track, task } = focusTask()
     store.create({ title: 'Loose task' })
     const context = toolDefinitions(store).find(entry => entry.name === TOOL_NAMES.context)
     const value = /** @type {any} */ (await context.execute({}, { agent: { session: { id: 'session-b' } } }))
     expect(value.markdown).toContain('## 当前会话没有聚焦任务')
-    expect(value.markdown).toContain('任务树概览')
+    expect(value.markdown).toContain('任务树概览（1 条支线 · 1 个顶层任务 · 第一层）')
     expect(value.markdown).toContain(track.title)
-    expect(value.markdown).toContain(node.title)
     expect(value.markdown).toContain('Loose task')
+    // The second level stays out of the default view: drill in with id.
+    expect(value.markdown).not.toContain('Weekly report')
     expect(value.markdown).not.toContain(task.title)
   })
 

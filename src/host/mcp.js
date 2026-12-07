@@ -515,7 +515,7 @@ function callTool(store, name, args) {
   }
   if (name === 'get_tree_overview') {
     const parentId = typeof args.parentId === 'string' && args.parentId.trim() !== '' ? resolveTaskId(store, args.parentId) : null
-    return { ok: true, ...store.treeOverview(parentId) }
+    return { ok: true, ...store.treeOverview(parentId, 2) }
   }
   if (name === 'get_task_context') {
     return { ok: true, ...store.taskContext(resolveTaskId(store, args.taskId)) }

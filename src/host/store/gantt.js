@@ -926,13 +926,15 @@ export class GanttStore {
     return searchTasks(this, input)
   }
 
-  /** The layered tree overview: every root with its direct children (two
-   * levels), or the one level below `parentId` — an internal id the tool
-   * layers resolve from a point number or ref before calling.
+  /** The layered tree overview: every root with its child status tally (one
+   * level), every root with its direct children on `levels: 2`, or the one
+   * level below `parentId` — an internal id the tool layers resolve from a
+   * point number or ref before calling.
    * @param {string | null} [parentId]
+   * @param {number} [levels] 1 or 2
    * @returns {{ parentId: string | null, markdown: string, chars: number }} */
-  treeOverview(parentId = null) {
-    return treeOverview(this, parentId)
+  treeOverview(parentId = null, levels = 1) {
+    return treeOverview(this, parentId, levels)
   }
 
   /** Export the unified tree plus one day plan as a stable markdown context document.

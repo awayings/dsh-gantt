@@ -15,8 +15,8 @@ afterEach(() => {
 })
 
 /** The fixture mirrors the real tree that motivated the tool: a concept four
- * levels down (冰点抄底) is invisible in the two-level overview but reachable
- * by drilling its parent, and a second track stays a childless leaf. */
+ * levels down (冰点抄底) is invisible in the root overview but reachable by
+ * drilling its parent, and a second track stays a childless leaf. */
 function makeTree() {
   const invest = store.create({ title: '投资系统', kind: 'track', ref: 'track:1' })
   store.create({ title: '数据底座', status: 'done', parentId: invest.id })
@@ -30,21 +30,47 @@ function makeTree() {
 }
 
 describe('renderTreeOverview', () => {
-  it('renders the whole tree at two levels with drillable rows marked', () => {
-    const markdown = renderTreeOverview(makeTree())
-    expect(markdown).toContain('# 任务树概览（2 条支线 · 1 个顶层任务 · 前两层）')
-    expect(markdown).toContain('- 1 投资系统（支线 · 进行中） · 2 个子任务')
-    expect(markdown).toContain('  - 1.1 数据底座（任务 · 已完成）')
-    expect(markdown).toContain('  - 1.2 长期策略（任务 · 进行中） · 2 个子任务')
+  it('renders the roots only, each with its child status tally', () => {
+    const markdown = renderTreeOverview(makeTree(), null, 1, '2020-01-01')
+    expect(markdown).toContain('# 任务树概览（2 条支线 · 1 个顶层任务 · 第一层）')
+    expect(markdown).toContain('- 1 投资系统（支线 · 进行中） · 2 个子任务（1 进行中）')
     expect(markdown).toContain('- 2 打工（支线 · 待办）')
     expect(markdown).toContain('- 3 随手记（任务 · 待办）')
+    expect(markdown).not.toContain('数据底座')
     expect(markdown).not.toContain('冰点抄底')
     expect(markdown).toContain('把它的点号作为下钻父任务再查一层即可')
   })
 
+  it('renders the whole tree at two levels when asked', () => {
+    const markdown = renderTreeOverview(makeTree(), null, 2)
+    expect(markdown).toContain('# 任务树概览（2 条支线 · 1 个顶层任务 · 前两层）')
+    expect(markdown).toContain('- 1 投资系统（支线 · 进行中） · 2 个子任务')
+    expect(markdown).toContain('  - 1.1 数据底座（任务 · 已完成）')
+    expect(markdown).toContain('  - 1.2 长期策略（任务 · 进行中） · 2 个子任务')
+    expect(markdown).not.toContain('冰点抄底')
+  })
+
+  it('tallies only in-progress and overdue children, never cancelled ones', () => {
+    const track = store.create({ title: '支线', kind: 'track' })
+    store.create({ title: '进行中', status: 'in_progress', parentId: track.id, startDate: '2020-01-01', endDate: '2020-01-02' })
+    store.create({ title: '待办', parentId: track.id, startDate: '2020-01-01', endDate: '2020-01-02' })
+    store.create({ title: '已完成', status: 'done', parentId: track.id, startDate: '2020-01-01', endDate: '2020-01-02' })
+    store.create({ title: '已废弃', status: 'cancelled', parentId: track.id, startDate: '2020-01-01', endDate: '2020-01-02' })
+    const markdown = renderTreeOverview(store.tree(), null, 1, '2030-01-01')
+    expect(markdown).toContain('- 1 支线（支线 · 进行中） · 4 个子任务（1 进行中 · 2 逾期）')
+  })
+
+  it('omits the tally when no child is in progress or overdue', () => {
+    const track = store.create({ title: '支线', kind: 'track' })
+    store.create({ title: '待办', parentId: track.id, startDate: '2030-01-01', endDate: '2030-01-02' })
+    const markdown = renderTreeOverview(store.tree(), null, 1, '2030-01-01')
+    expect(markdown).toContain('- 1 支线（支线 · 待办） · 1 个子任务')
+    expect(markdown).not.toContain('进行中）')
+  })
+
   it('renders an empty tree without a drill hint', () => {
     const markdown = renderTreeOverview([])
-    expect(markdown).toContain('# 任务树概览（前两层）')
+    expect(markdown).toContain('# 任务树概览（第一层）')
     expect(markdown).toContain('（任务树为空。）')
     expect(markdown).not.toContain('下钻')
   })
@@ -80,11 +106,19 @@ describe('renderTreeOverview', () => {
 })
 
 describe('GanttStore.treeOverview', () => {
-  it('returns the two-level whole tree by default', () => {
+  it('returns the one-level whole tree by default', () => {
     makeTree()
     const result = store.treeOverview()
     expect(result.parentId).toBeNull()
     expect(result.chars).toBe(result.markdown.length)
+    expect(result.markdown).toContain('# 任务树概览（2 条支线 · 1 个顶层任务 · 第一层）')
+    expect(result.markdown).not.toContain('长期策略')
+    expect(result.markdown).not.toContain('冰点抄底')
+  })
+
+  it('returns two levels when the caller asks for them', () => {
+    makeTree()
+    const result = store.treeOverview(null, 2)
     expect(result.markdown).toContain('# 任务树概览（2 条支线 · 1 个顶层任务 · 前两层）')
     expect(result.markdown).toContain('长期策略')
     expect(result.markdown).not.toContain('冰点抄底')

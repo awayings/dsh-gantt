@@ -105,13 +105,16 @@ request-scoped data would churn the prompt and break the cache prefix.
 
 `contextMarkdown` adds a one-line stats header (`# 甘特图任务上下文（今天 …）`,
 task counts) before the chain, detail, and trajectory. Without a focus it falls
-back to `## 当前会话没有聚焦任务` plus the two-level whole-tree overview
+back to `## 当前会话没有聚焦任务` plus the one-level whole-tree overview
 (`GanttStore.treeOverview()`, rendered by `renderTreeOverview` in
-`src/host/tree/overview.js`): every track with its direct children, each
-drillable row marked with a `· N 个子任务` suffix. Passing `id` (internal id,
-point number, or ref) renders the one level below that parent instead, so a
-conversation without a task still gets the whole picture and can walk down
-level by level. The tool is the fallback for models that need the current
+`src/host/tree/overview.js`): every root with its child count and an
+in-progress/overdue tally of those children (`· 12 个子任务（3 进行中 · 4 逾期）`),
+so the default view stays six rows on a 155-task tree instead of fifty-three.
+Passing `id` (internal id, point number, or ref) renders the one level below
+that parent instead, so a conversation without a task still gets the whole
+picture and can walk down level by level. The MCP `get_tree_overview` keeps
+both levels (`treeOverview(parentId, 2)`), because a worker without the Gantt
+panel has no other overview. The tool is the fallback for models that need the current
 state mid-round; the runtime context is the always-present snapshot.
 
 ## `get_task_context` result

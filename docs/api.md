@@ -1380,9 +1380,10 @@ its direct children. It also
 includes a `## 任务轨迹（会话与轮次）` section listing recent trajectory events
 newest first, each with the full session id and turn, so the model can see how
 the task reached its current state. With no focus, the tool falls back to the
-two-level whole-tree overview (every track with its direct children, drillable
-rows marked `· N 个子任务`); passing `id` renders the one level below that
-parent instead, so the model can walk the tree down level by level. A drill
+one-level whole-tree overview (every root with its child count and an
+in-progress/overdue tally, drillable rows marked `· N 个子任务`); passing `id`
+renders the one level below that parent instead, so the model can walk the tree
+down level by level. A drill
 read always renders fresh — the unchanged-since-last-read shortcut only covers
 the default context.
 
