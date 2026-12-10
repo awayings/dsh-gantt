@@ -32,7 +32,7 @@ What *is* published:
 | --- | --- | --- |
 | `ctx.get('workspaces').list` | Workspace rows, membership, Host manual order, archive and pin sets | `dsh: dsh-api-workspace-controller/src/client/service.ts:126` (service name), `.../src/types.ts:25` (`sessionIds`) |
 | `ctx.get('sessions').list` | one row per catalogued Session: `id`, `displayTitle`, `origin`, `blank` | `dsh: dsh-api-session-controller/src/client/sessions/service.ts:303` (`reflect.provide('sessions')`) |
-| `ctx.get('uiWorkspace').openSession(id)` | select a Session and show its Conversation as one navigation action | `dsh: dsh-client-ui-workspace/src/client/navigation.ts:47,302` |
+| `ctx.get('uiWorkspace').openSession(id)` | select a Session and show its Conversation as one navigation action | `dsh: dsh-client-ui-workspace/src/client/navigation.ts:47,201,302` |
 
 `WorkspaceView.sessionIds` is documented as "Sessions accounted to this Workspace
 in **manual order**", and the sidebar renders pinned rows ahead of that order

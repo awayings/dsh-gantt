@@ -289,7 +289,7 @@ symbols, never bundle line numbers.
       `reflect.provide`) supplies one row per catalogued Session, which is where
       the neighbour labels come from. Selection uses the Workspace UI's own
       navigation verb `uiWorkspace.openSession(id)` (`dsh:
-      dsh-client-ui-workspace/src/client/navigation.ts:47,302`), so a neighbour
+      dsh-client-ui-workspace/src/client/navigation.ts:47,201,302`), so a neighbour
       opens exactly like a sidebar row click — the Session catalog itself
       declares "navigation belongs to view owners" and offers none. Order and
       membership follow that browser's default grouping, because
