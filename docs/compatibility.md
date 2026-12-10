@@ -209,6 +209,31 @@ symbols, never bundle line numbers.
     armed notices simply wait in SQLite, exactly like the optional
     `systemPrompt`/`tools` seams.
 
+15. **Composer quick actions ride `conversation.input.dock` (client).** The
+    harness declares that slot as a full-width list above the composer card,
+    scope `session`, owner `InputZone` (`dsh:
+    dsh-client-ui-conversation/src/client/contract/slots.ts:305`, rendered by the
+    zone at `.../src/client/skeleton/ConversationContent.tsx:169`).
+    `src/client/index.js` registers one entry (`gantt-composer-actions`,
+    order 30) and `src/client/composer-actions.js` renders the two buttons. Every
+    face below is resolved per click through `ctx.get`, so an absent service
+    refuses one action instead of failing the entry:
+    - Compact uses `inputActions` (`.../contract/input.ts:264`):
+      `setDraft('/compact')` then `submit()`, and `useInput` (`.../contract/slots.ts:399`)
+      subscriptions on `draft`/`phase`/`attachmentIds` plus the owner
+      `session.running` (`.../contract/slots.ts:449`) disable the button while
+      the composer is busy or holds text/attachments.
+    - `inputTriggers.resolveClaim('/compact', signal)` (`.../contract/input.ts:129`)
+      gates the command: a draft that no source claims would submit as a plain
+      message, so the row refuses with a hint instead. This is the same claim the
+      built-in `/` menu resolves, warmed on demand.
+    - `remote.skills.list({ sessionId }, signal)` (`dsh:
+      dsh-client-ui-skill/src/client/index.ts:129-132`) fills the dropdown with
+      exactly the set the built-in `/` menu offers; a pick only inserts the
+      `/name ` literal and never sends.
+    The docked composer contains fixed overlays (`.../contract/slots.ts:333-336`),
+    so the menu expands in flow rather than portalling one.
+
 ## 3 · Rules
 
 1. **The client artifact stays one file; its sources are modules.** DSH derives

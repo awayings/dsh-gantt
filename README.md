@@ -47,8 +47,11 @@
 | 中央页面 | `main` | key `today` |
 | 会话侧栏 tab | `dsh-better-sidebar` | `registerTab` id `gantt`，`single: true` |
 | 工作台 tab | `dsh-better-sidebar` | `registerTab` id `gantt-work`，`single: true` |
+| 主对话框输入框上方 | `conversation.input.dock` | id `gantt-composer-actions`，order 30 |
 
 点侧栏图标即像内置 Plugins / Schedules 页一样选中对应的 `main` 页面。
+
+输入框上方那一行是**输入框快捷条**：点「压缩」直接执行 `/compact`（对话运行中、输入框有文字或附件时禁用并在 tooltip 说明原因）；点「技能」展开本会话用户可调用的技能，选中只把 `/名字 ` 插入输入框，不会替你发送。压缩前会先用内置 `/` 菜单同一套 claim 解析确认命令存在——不存在的部署只提示不发送，避免把 `/compact` 当普通消息发出去。缺技能服务或命令目录的宿主保留按钮并就地提示，不会整个消失。
 
 ## 安装
 

@@ -35,7 +35,10 @@ describe('plugin registration', () => {
 
     const page = app.page()
     expect(page.def).toEqual({ name: 'main', key: 'gantt' })
-    expect(app.registrations.size).toBe(4)
+    // Two sidebar rows, two keyed pages, and the composer quick-action row.
+    expect(app.registrations.size).toBe(5)
+    expect(app.registrations.get('conversation.input.dock:gantt-composer-actions').def)
+      .toMatchObject({ name: 'conversation.input.dock', id: 'gantt-composer-actions', order: 30 })
   })
 
   it('registers a complete en/zh dictionary pair with no key drift', () => {

@@ -121,7 +121,7 @@ describe('registration and locale dictionaries', () => {
     expect(sidebar.def.label()).toBe('Today')
     expect(app.todayPage().def).toEqual({ name: 'main', key: 'today' })
     expect(app.page().def).toEqual({ name: 'main', key: 'gantt' })
-    expect(app.registrations.size).toBe(4)
+    expect(app.registrations.size).toBe(5)
 
     const zh = setupApp({ locale: 'zh' })
     expect(zh.todaySidebar().def.label()).toBe('今日')

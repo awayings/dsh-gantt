@@ -1,3 +1,4 @@
+import { ComposerActions } from './composer-actions.js'
 import { NS } from './constants.js'
 import { h } from './dom.js'
 import { DICTS } from './i18n/index.js'
@@ -72,6 +73,16 @@ export const plugin = {
       name: 'main',
       key: 'today',
     }, () => h(TodayPage, { ctx })))
+    // Quick actions above the main composer. The optional services are
+    // resolved per click through `ctx.get`, so a host without the skill remote
+    // or the trigger controller keeps the row and refuses the one action it
+    // cannot run instead of losing the whole entry.
+    const getService = name => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
+    ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+      name: 'conversation.input.dock',
+      id: 'gantt-composer-actions',
+      order: 30,
+    }, props => h(ComposerActions, { ...props, t, getService })))
     // After both keyed entries exist: the layout rejects an unknown panel id.
     restorePanel(ctx)
   },
