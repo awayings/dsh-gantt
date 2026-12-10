@@ -304,5 +304,11 @@ export const DICT_ZH = {
   'composer.nav.noPrev': '当前工作区没有上一个会话',
   'composer.nav.noNext': '当前工作区没有下一个会话',
   'composer.nav.unavailable': '当前部署不支持从这里切换会话',
+  'composer.nav.prevShort': '前',
+  'composer.nav.nextShort': '后',
+  'composer.nav.new': '新',
+  'composer.nav.newTitle': '在当前工作区新建会话',
+  'composer.nav.newUnavailable': '当前部署不支持从这里新建会话',
+  'composer.nav.newFailed': '新建会话失败，请重试',
   'composer.nav.failed': '切换会话失败，请重试',
 }

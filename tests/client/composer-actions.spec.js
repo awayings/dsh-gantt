@@ -82,11 +82,13 @@ function observableOf(initial) {
 }
 
 /**
- * Workspace + Session catalogs over one Workspace, plus the Workspace UI verb
- * the arrows call. `members` is the Workspace's membership; `rows` overrides
- * fields, recency included.
+ * Workspace + Session catalogs over one Workspace, plus the two Workspace UI
+ * verbs the row calls: `openSession` for the arrows and `startSession` for the
+ * New Session button. `members` is the Workspace's membership; `rows` overrides
+ * fields, recency included; `withoutStart` models a host whose Workspace UI
+ * predates the creation verb.
  */
-function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse = false } = {}) {
+function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse = false, refuseStart = false, withoutStart = false } = {}) {
   const workspaceList = observableOf({
     items: [{ workspaceId: 'ws-1', path: '/ws', title: 'ws', createdAt: '', updatedAt: '', sessionIds: members }],
     archivedSessionIds: [],
@@ -107,19 +109,28 @@ function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse =
   }]))
   const sessionList = observableOf({ ids: members, byId, phase: 'ready', projectionsBySession: {} })
   const opened = []
+  const started = []
+  const uiWorkspace = {
+    openSession(id) {
+      if (refuse) throw new Error('selection refused')
+      opened.push(id)
+    },
+  }
+  if (!withoutStart) {
+    uiWorkspace.startSession = (...args) => {
+      if (refuseStart) throw new Error('creation refused')
+      started.push(args)
+    }
+  }
   return {
     workspaceList,
     sessionList,
     opened,
+    started,
     services: {
       workspaces: { list: workspaceList },
       sessions: { list: sessionList },
-      uiWorkspace: {
-        openSession(id) {
-          if (refuse) throw new Error('selection refused')
-          opened.push(id)
-        },
-      },
+      uiWorkspace,
     },
   }
 }
@@ -148,6 +159,7 @@ function mountRow({ locale = 'en', services = {}, state = {}, session = {}, acti
     skills: () => qa(view.container, '.gantt-ca-row .gantt-ca-btn')[1],
     prevArrow: () => qa(view.container, '.gantt-ca-row .gantt-ca-nav')[0],
     nextArrow: () => qa(view.container, '.gantt-ca-row .gantt-ca-nav')[1],
+    newButton: () => q(view.container, '.gantt-ca-row .gantt-ca-new'),
     menu: () => q(view.container, '.gantt-ca-menu'),
     items: () => qa(view.container, '.gantt-ca-item'),
     hint: () => text(view.container, '.gantt-ca-hint'),
@@ -602,6 +614,63 @@ describe('composer quick actions: session navigation', () => {
     const row = mountRow({ locale: 'zh', services: catalog.services })
     expect(row.prevArrow().getAttribute('aria-label')).toBe('上一个会话')
     expect(row.nextArrow().getAttribute('aria-label')).toBe('下一个会话')
+    // The visible words widen the hit area; the aria label keeps the sentence.
+    expect(row.prevArrow().textContent).toBe('‹前')
+    expect(row.nextArrow().textContent).toBe('›后')
+  })
+})
+
+describe('composer quick actions: new session', () => {
+  it('starts a Session where the selection already is', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ services: catalog.services })
+    click(row.newButton())
+    // No workspace id: `startSession` resolves the current one itself, which is
+    // also what the sidebar's own New Session button does.
+    expect(catalog.started).toEqual([[]])
+    expect(catalog.opened).toEqual([])
+    expect(row.hint()).toBeNull()
+  })
+
+  it('stays usable after a creation the Workspace UI refused', () => {
+    const catalog = fakeCatalog({ refuseStart: true })
+    const row = mountRow({ services: catalog.services })
+    click(row.newButton())
+    expect(row.hint()).toBe('Could not start a session; try again')
+  })
+
+  it('reports a Workspace UI without the creation verb', () => {
+    const catalog = fakeCatalog({ withoutStart: true })
+    const row = mountRow({ services: catalog.services })
+    click(row.newButton())
+    expect(row.hint()).toBe('This deployment cannot start a session from here')
+  })
+
+  it('reports a host with no service resolver at all', () => {
+    const row = mountRow({ withoutGet: true })
+    click(row.newButton())
+    expect(row.hint()).toBe('This deployment cannot start a session from here')
+  })
+
+  it('labels the button in Chinese', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ locale: 'zh', services: catalog.services })
+    expect(row.newButton().textContent).toBe('+新')
+    expect(row.newButton().getAttribute('title')).toBe('在当前工作区新建会话')
+  })
+})
+
+describe('composer quick actions: one row of buttons', () => {
+  it('keeps every action in the same toolbar', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ services: catalog.services })
+    expect(row.buttons().map(button => button.textContent))
+      .toEqual(['⇣Compact', '/Skills▾', '‹Prev', '›Next', '+New'])
+    // One row means every button shares the toolbar as a direct child: a nested
+    // cluster would wrap on its own and break the dock's flow contract.
+    const toolbar = q(row.view.container, '.gantt-ca-row')
+    expect(toolbar.getAttribute('role')).toBe('toolbar')
+    for (const button of row.buttons()) expect(button.parentElement).toBe(toolbar)
   })
 })
 

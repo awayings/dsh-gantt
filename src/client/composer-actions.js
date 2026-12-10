@@ -24,7 +24,11 @@
 // through the Workspace UI's own `openSession` verb. The pair is resolved on
 // every click — from the rendered sidebar rows when they are there, otherwise
 // from catalog order — so a boundary reports itself in the row's hint instead
-// of a click that silently does nothing.
+// of a click that silently does nothing. The last button starts a Session in
+// the current Workspace through `startSession`, the same verb the sidebar's own
+// New Session button calls: it reuses that Workspace's blank Session, so an
+// unsent draft survives, and the Host default preset applies exactly as it does
+// there.
 import { useEffect, useRef, useState } from 'react'
 import { h } from './dom.js'
 import { clickTarget } from './session-neighbours.js'
@@ -52,8 +56,8 @@ const CSS = `
 .gantt-ca-btn:disabled { opacity: .45; cursor: default; }
 .gantt-ca-btn[aria-expanded="true"] { border-color: var(--dsw-alias-state-business-primary); color: var(--dsw-alias-state-business-primary); }
 .gantt-ca-glyph { font-size: 11px; opacity: .8; }
-.gantt-ca-nav { padding: 0 9px; }
 .gantt-ca-nav .gantt-ca-glyph { font-size: 13px; line-height: 1; }
+.gantt-ca-new .gantt-ca-glyph { font-size: 13px; font-weight: 700; line-height: 1; }
 .gantt-ca-caret { font-size: 9px; opacity: .7; }
 .gantt-ca-hint { font-size: var(--dsh-content-font-size-secondary, 12px); color: var(--dsw-alias-label-tertiary); }
 .gantt-ca-menu { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 4px;
@@ -79,8 +83,8 @@ const COLD_MENU = { kind: 'cold', skills: [] }
 
 /**
  * Floating quick actions above the main composer: one-click `/compact`, a
- * dropdown of the skills this Session can invoke, and the trailing arrows that
- * walk the Workspace's other Sessions.
+ * dropdown of the skills this Session can invoke, the arrows that walk the
+ * Workspace's other Sessions, and a New Session button.
  * @param props - slot runtime values: owner `session`, standard `useInput` and
  * `inputActions`, the bound translator, and the optional-service resolver.
  */
@@ -239,6 +243,27 @@ export function ComposerActions(props) {
     }
   }
 
+  /**
+   * Open a new Session in the current Workspace. `startSession` without an id
+   * resolves the selection's own Workspace (falling back to the most recent
+   * one), so this needs no catalog read of its own.
+   */
+  const startNew = () => {
+    setHint('')
+    const workspace = service('uiWorkspace')
+    if (workspace === undefined || typeof workspace.startSession !== 'function') {
+      setHint(t('composer.nav.newUnavailable'))
+      return
+    }
+    try {
+      workspace.startSession()
+    } catch {
+      // A refused creation is the shell's to report; the row only has to stay
+      // usable for the next press.
+      setHint(t('composer.nav.newFailed'))
+    }
+  }
+
   const menuItems = () => {
     if (menu.kind === 'unavailable') {
       return [h('p', { key: 'note', className: 'gantt-ca-note' }, t('composer.skills.unavailable'))]
@@ -297,7 +322,8 @@ export function ComposerActions(props) {
         title: t('composer.nav.prev'),
         onClick: () => step(-1),
       },
-      h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '‹')),
+      h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '‹'),
+      t('composer.nav.prevShort')),
       h('button', {
         type: 'button',
         className: 'gantt-ca-btn gantt-ca-nav',
@@ -305,7 +331,17 @@ export function ComposerActions(props) {
         title: t('composer.nav.next'),
         onClick: () => step(1),
       },
-      h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '›')),
+      h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '›'),
+      t('composer.nav.nextShort')),
+      h('button', {
+        type: 'button',
+        className: 'gantt-ca-btn gantt-ca-new',
+        'aria-label': t('composer.nav.newTitle'),
+        title: t('composer.nav.newTitle'),
+        onClick: startNew,
+      },
+      h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '+'),
+      t('composer.nav.new')),
       hint === '' ? null : h('span', { className: 'gantt-ca-hint', role: 'status' }, hint)),
     open
       ? h('div', { className: 'gantt-ca-menu', role: 'group', 'aria-label': t('composer.skills') }, menuItems())

@@ -132,3 +132,48 @@ work where the sidebar is not visible.
   list removed, falls back to the catalogs.
 - Still not covered: a live browser click-through (the deployed bundle is not
   reachable from this CLI); the visual pass remains the user's.
+
+## Revision 2 — visible words, and a New Session button (2026-12-10)
+
+**Hit area.** Revision 1 left the two arrows as glyph-only pills (`‹`, `›` with
+9 px side padding, a press target roughly one character wide). The user asked for
+a word beside each symbol and for a third button that starts a Session. The row is
+now `⇣ Compact · / Skills ▾ · ‹ 前 · › 后 · + 新`. The glyph keeps the direction
+cue and the word carries the meaning, so the pill — not the glyph — is the whole
+target; `title`/`aria-label` keep the full sentence ("Previous session"), which
+also means an `aria-label` no longer stands in for visible text that does not
+exist.
+
+**New Session.** `+ 新` calls `uiWorkspace.startSession()` with **no arguments**
+(`dsh: dsh-client-ui-workspace/src/client/navigation.ts:91,337`). Deliberately the
+same call the sidebar's own New Session button makes
+(`.../rows/WorkspaceBrowser.tsx:568`): the service resolves the target Workspace
+from the current selection itself (most recent Workspace as the fallback), reuses
+that Workspace's blank Session — so an unsent draft is not lost — and applies the
+Host default preset. Passing `session.sessionId`'s workspace explicitly would have
+looked more precise while changing behaviour in two ways (a different draft
+policy when the Workspace changes under the selection, and a different preset),
+so the plugin does not. No catalog read is involved, so this button needs neither
+`workspaces` nor `sessions`; a host without the Workspace UI, or one whose
+service predates the verb, refuses in the row's hint like every other action.
+A refused creation is the shell's to report (`createFailed` notice); the row only
+guarantees the next press is not stuck.
+
+**Layout.** All buttons stay direct children of the single `role="toolbar"` row:
+a nested cluster would wrap inside itself and the dock's flow contract
+(stack, never overlay) is only checked at the row level. The visible words mean
+the row wraps earlier on a narrow pane, which is the intended fold — nothing is
+hidden.
+
+### What changed in the tests
+
+- `tests/client/composer-actions.spec.js` (45 cases): `fakeCatalog` grew the
+  creation verb (`started` records the argument list, `withoutStart` models an
+  older Workspace UI, `refuseStart` a refused creation). New cases: starts with no
+  workspace id; stays usable after a refusal; missing verb; no service resolver;
+  Chinese label; and one row test pinning the five button labels in order
+  (`⇣Compact`, `/Skills▾`, `‹Prev`, `›Next`, `+New`) with every button a direct
+  child of the toolbar. The Chinese-labels case also pins `‹前` / `›后`, so the
+  visible words cannot silently regress to glyph-only.
+- Still not covered: a live browser click-through (the deployed bundle is not
+  reachable from this CLI); the visual pass remains the user's.

@@ -307,6 +307,19 @@ symbols, never bundle line numbers.
       itself declares "navigation belongs to view owners" and offers none.
       `src/client/session-neighbours.js` owns both sources; a boundary click
       reports through the row's hint (the buttons are never disabled).
+    - The last button starts a Session: `uiWorkspace.startSession()` with no
+      workspace and no options (`dsh:
+      dsh-client-ui-workspace/src/client/navigation.ts:91,337`). That is the same
+      verb and the same argument shape the sidebar's own New Session button
+      calls (`.../rows/WorkspaceBrowser.tsx:568`), so the current Workspace is
+      resolved by the service itself (falling back to the most recent one), the
+      Workspace's existing blank Session is reused — an unsent draft survives —
+      and the Host default preset applies. A host whose Workspace UI lacks the
+      verb, or a refused creation, reports through the row's hint.
+    - Every button shows a visible word beside its glyph (Compact / Skills /
+      前 / 后 / 新), so the press target is the whole pill rather than a narrow
+      glyph; the full sentence stays in `title` and `aria-label`. Buttons are
+      direct children of the one toolbar row so the row wraps as a unit.
     The docked composer contains fixed overlays (`.../contract/slots.ts:333-336`),
     so the menu expands in flow rather than portalling one.
 

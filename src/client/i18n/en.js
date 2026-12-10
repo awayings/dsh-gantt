@@ -304,5 +304,11 @@ export const DICT_EN = {
   'composer.nav.noPrev': 'No previous session in this workspace',
   'composer.nav.noNext': 'No next session in this workspace',
   'composer.nav.unavailable': 'This deployment cannot switch sessions from here',
+  'composer.nav.prevShort': 'Prev',
+  'composer.nav.nextShort': 'Next',
+  'composer.nav.new': 'New',
+  'composer.nav.newTitle': 'Start a new session in this workspace',
+  'composer.nav.newUnavailable': 'This deployment cannot start a session from here',
+  'composer.nav.newFailed': 'Could not start a session; try again',
   'composer.nav.failed': 'Could not switch session; try again',
 }
