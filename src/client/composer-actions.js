@@ -20,13 +20,14 @@
 // - A skill pick only inserts its `/name ` literal, the same text the built-in
 //   skill list inserts, and never sends on its own.
 //
-// The two trailing arrows walk the Sessions of the Workspace that owns this
-// one, through the Workspace UI's own `openSession` verb. Both catalogs are
-// subscribed rather than sampled on click, so a boundary reads as a disabled
-// button instead of a click that silently does nothing.
+// The two trailing arrows walk the Sessions the Workspace sidebar displays,
+// through the Workspace UI's own `openSession` verb. The pair is resolved on
+// every click — from the rendered sidebar rows when they are there, otherwise
+// from catalog order — so a boundary reports itself in the row's hint instead
+// of a click that silently does nothing.
 import { useEffect, useRef, useState } from 'react'
 import { h } from './dom.js'
-import { NO_NEIGHBOURS, sessionNeighbours } from './session-neighbours.js'
+import { clickTarget } from './session-neighbours.js'
 
 const COMPACT_TOKEN = '/compact'
 /** Settled submit plane; anything else means the composer is mid-flight. */
@@ -76,13 +77,6 @@ const CSS = `
 /** Menu states: `cold` never opened, the rest mirror one fetch lifecycle. */
 const COLD_MENU = { kind: 'cold', skills: [] }
 
-/** Same neighbour target: identity and visible label, so a catalog pulse re-renders nothing. */
-function sameTarget(left, right) {
-  if (left === right) return true
-  if (left === undefined || right === undefined) return false
-  return left.id === right.id && left.displayTitle === right.displayTitle
-}
-
 /**
  * Floating quick actions above the main composer: one-click `/compact`, a
  * dropdown of the skills this Session can invoke, and the trailing arrows that
@@ -96,7 +90,6 @@ export function ComposerActions(props) {
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(COLD_MENU)
   const [pending, setPending] = useState(false)
-  const [neighbours, setNeighbours] = useState(NO_NEIGHBOURS)
   const [hint, setHint] = useState('')
   const root = useRef(null)
   const abort = useRef(null)
@@ -107,31 +100,6 @@ export function ComposerActions(props) {
   useEffect(() => () => {
     if (abort.current !== null) abort.current.abort()
   }, [])
-
-  // Neighbour availability follows both catalogs: the Workspace row answers
-  // membership and order, the Session list answers labels and which rows exist.
-  // Both pulse on unrelated traffic, so an unchanged pair keeps its identity
-  // and skips the render.
-  useEffect(() => {
-    const workspaceList = service('workspaces')?.list
-    const sessionList = service('sessions')?.list
-    if (workspaceList === undefined || sessionList === undefined) return undefined
-    const sync = () => {
-      const next = sessionNeighbours(
-        workspaceList.getSnapshot(),
-        sessionList.getSnapshot(),
-        session.sessionId,
-      )
-      setNeighbours(current => (sameTarget(current.prev, next.prev) && sameTarget(current.next, next.next)
-        ? current
-        : next))
-    }
-    sync()
-    const disposers = [workspaceList.subscribe(sync), sessionList.subscribe(sync)]
-    return () => {
-      for (const dispose of disposers) dispose()
-    }
-  }, [session.sessionId])
 
   // Escape and an outside press both close the menu without stealing focus.
   useEffect(() => {
@@ -236,29 +204,40 @@ export function ComposerActions(props) {
   }
 
   /**
-   * Show one neighbouring Session through the Workspace UI's navigation verb.
-   * @param target - the neighbour to open; only an enabled arrow supplies one.
+   * Walk one step through the sidebar's displayed order, resolved at click time
+   * from the rows on screen: the order mode, folds and manual positions all live
+   * in browser-local view state, so re-reading the rendering is the only way to
+   * follow what the user sees.
+   * @param direction - `-1` for the previous arrow, `1` for the next one.
    */
-  const switchTo = (target) => {
+  const step = (direction) => {
     setHint('')
     const workspace = service('uiWorkspace')
-    if (workspace === undefined) {
+    const workspaceList = service('workspaces')?.list
+    const sessionList = service('sessions')?.list
+    if (workspace === undefined || workspaceList === undefined || sessionList === undefined) {
       setHint(t('composer.nav.unavailable'))
       return
     }
     try {
-      workspace.openSession(target.id)
+      const outcome = clickTarget({
+        root: typeof document === 'undefined' ? undefined : document,
+        workspaceSnapshot: workspaceList.getSnapshot(),
+        sessionSnapshot: sessionList.getSnapshot(),
+        currentId: session.sessionId,
+        direction,
+      })
+      if (outcome.sessionId === undefined) {
+        setHint(t(outcome.hint === 'noPrev' ? 'composer.nav.noPrev' : 'composer.nav.noNext'))
+        return
+      }
+      workspace.openSession(outcome.sessionId)
     } catch {
       // The selection is a void verb on the shell side; a throwing
       // implementation must not leave the row looking stuck.
       setHint(t('composer.nav.failed'))
     }
   }
-
-  /** Tooltip for one arrow: the target it would open, else why it is disabled. */
-  const navTitle = (label, empty, target) => (target === undefined
-    ? t(empty)
-    : `${t(label)} · ${target.displayTitle}`)
 
   const menuItems = () => {
     if (menu.kind === 'unavailable') {
@@ -314,19 +293,17 @@ export function ComposerActions(props) {
       h('button', {
         type: 'button',
         className: 'gantt-ca-btn gantt-ca-nav',
-        disabled: neighbours.prev === undefined,
         'aria-label': t('composer.nav.prev'),
-        title: navTitle('composer.nav.prev', 'composer.nav.noPrev', neighbours.prev),
-        onClick: () => switchTo(neighbours.prev),
+        title: t('composer.nav.prev'),
+        onClick: () => step(-1),
       },
       h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '‹')),
       h('button', {
         type: 'button',
         className: 'gantt-ca-btn gantt-ca-nav',
-        disabled: neighbours.next === undefined,
         'aria-label': t('composer.nav.next'),
-        title: navTitle('composer.nav.next', 'composer.nav.noNext', neighbours.next),
-        onClick: () => switchTo(neighbours.next),
+        title: t('composer.nav.next'),
+        onClick: () => step(1),
       },
       h('span', { className: 'gantt-ca-glyph', 'aria-hidden': 'true' }, '›')),
       hint === '' ? null : h('span', { className: 'gantt-ca-hint', role: 'status' }, hint)),

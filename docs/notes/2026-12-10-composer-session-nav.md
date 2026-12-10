@@ -85,3 +85,50 @@ the row needs, which is the *previous/next member*, not a full browser.
 - Not covered: a live browser click-through. The deployed client bundle is not
   reachable from this CLI (`/plugins/.../client.js` answers 404 there), so the
   visual pass is the user's.
+
+## Revision 1 — read the displayed order, per click
+
+Two things above did not survive contact with the real sidebar, and both are
+superseded here.
+
+**Order.** The first cut walked the Host manual order (`WorkspaceView.sessionIds`)
+with pinned rows leading, on the assumption that this is what the sidebar shows.
+It is not: that browser defaults to `orderBy: 'updated'`
+(`.../src/client/stores.ts:19,24`), so a Session the user sees right next to the
+current one can be far away in membership order — the button then "skips" it
+(reported against `session-04a7fc05-29ac-40d2-933b-27750b67fc7d`). The setting is
+browser-local (`dsh.workspace.view.v5`), and the whole derivation that applies it
+is internal, so no catalog re-implementation can be trusted to agree with it.
+What *is* readable is the rendering: the browser paints every Session row as
+`data-row-key="session:<id>"` under `[data-sidebar-list-area]`
+(`.../src/client/rows/Rows.tsx:657`, `.../rows/WorkspaceBrowser.tsx:1354`), with
+no virtualization. Rows in document order are therefore the displayed order for
+every grouping mode, fold state and manual drag position, and reading them needs
+no knowledge of the view state.
+
+**Timing.** The first cut subscribed to both catalogs and cached the pair per
+render, which is also why a boundary had to render as a disabled button. Both are
+gone: the click resolves the pair from whatever is on screen at that moment
+(`src/client/session-neighbours.js`: `displayedSessionIds` → `clickTarget`), and
+a boundary answers with the row's hint instead of a dead button. Read on click,
+not per render, the arrows follow reordering, renaming and archive pulses without
+any subscription at all.
+
+When no row is painted — narrow layout, or the current Session inside a folded
+group — `clickTarget` falls back to the catalog derivation from the first cut
+(owning Workspace, pinned first, newest `updatedAt` first), so the arrows still
+work where the sidebar is not visible.
+
+### What changed in the tests
+
+- `tests/client/session-neighbours.spec.js` (19 cases): the 11 catalog cases
+  stay, plus `displayedSessionIds` (paint order, unmarked root, no rendering,
+  non-Session rows) and `clickTarget` (painted order beating catalog order, a
+  painted boundary, the folded-row fallback, and the no-rendering fallback in
+  both directions).
+- `tests/client/composer-actions.spec.js` (39 cases): two new ones paint a real
+  `[data-sidebar-list-area]` in the jsdom document — one walks a manual order the
+  catalogs cannot reproduce, one reports a painted boundary and then, with the
+  list removed, falls back to the catalogs.
+- Still not covered: a live browser click-through (the deployed bundle is not
+  reachable from this CLI); the visual pass remains the user's.

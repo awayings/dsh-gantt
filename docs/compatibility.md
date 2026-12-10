@@ -278,27 +278,35 @@ symbols, never bundle line numbers.
       dsh-client-ui-skill/src/client/index.ts:129-132`) fills the dropdown with
       exactly the set the built-in `/` menu offers; a pick only inserts the
       `/name ` literal and never sends.
-    - The two trailing arrows walk the Workspace that owns this Session. Two
-      catalogs answer it, both subscribed (never sampled on click, so a boundary
-      shows as a disabled button): `ctx.get('workspaces')` (service name at
-      `dsh: dsh-api-workspace-controller/src/client/service.ts:126`) supplies
-      membership, the Host manual order (`WorkspaceView.sessionIds`, `dsh:
-      .../src/types.ts:25`) and the archive/pin sets;
-      `ctx.get('sessions')` (`dsh:
+    - The two trailing arrows walk the order the Workspace sidebar displays,
+      resolved on every click (no render state, no subscription: the pair is
+      read when the button is pressed, so a reorder is picked up immediately).
+      First source is the rendering itself — the browser paints one row per
+      Session as `data-row-key="session:<id>"` inside `[data-sidebar-list-area]`
+      (`dsh: dsh-client-ui-workspace/src/client/rows/Rows.tsx:657`,
+      `.../rows/WorkspaceBrowser.tsx:1354`), so the rows in document order are
+      the displayed order for every grouping, fold state and manual drag
+      position. The sidebar's view state (`groupBy`/`orderBy`/drag order,
+      `.../src/client/stores.ts:19-23`, persisted as `dsh.workspace.view.v5`) is
+      browser-local and unreadable from another plugin, which is why the order is
+      read off the rendering rather than re-derived. When no row is painted
+      (narrow layout, folded group holding the current Session), the pair falls
+      back to `ctx.get('workspaces')` (service name at `dsh:
+      dsh-api-workspace-controller/src/client/service.ts:126`: membership
+      `WorkspaceView.sessionIds`, `dsh: .../src/types.ts:25`, plus archive and pin
+      sets) and `ctx.get('sessions')` (`dsh:
       dsh-api-session-controller/src/client/sessions/service.ts:303`, a
-      `reflect.provide`) supplies one row per catalogued Session, which is where
-      the neighbour labels come from. Selection uses the Workspace UI's own
-      navigation verb `uiWorkspace.openSession(id)` (`dsh:
-      dsh-client-ui-workspace/src/client/navigation.ts:47,201,302`), so a neighbour
-      opens exactly like a sidebar row click — the Session catalog itself
-      declares "navigation belongs to view owners" and offers none. Order and
-      membership follow that browser's default grouping, because
-      `WorkspaceView.sessionIds` is the Host order while the browser's recency
-      preference is local UI state no other plugin can read: pinned rows lead
-      their section, archived rows and direct-parent subagents are skipped, and
-      only the current blank Session counts as a row (`dsh:
-      dsh-client-ui-workspace/src/client/tree.ts:241-245,270-284`).
-      `src/client/session-neighbours.js` owns that derivation.
+      `reflect.provide`), reproducing that browser's default recency section:
+      pinned rows lead, then newest `updatedAt` first, while archived rows and
+      direct-parent subagents are skipped and only the current blank Session
+      counts as a row (`dsh: dsh-client-ui-workspace/src/client/tree.ts:
+      241-245,270-284`). Selection uses the Workspace UI's own navigation verb
+      `uiWorkspace.openSession(id)` (`dsh:
+      dsh-client-ui-workspace/src/client/navigation.ts:47,201,302`), so a
+      neighbour opens exactly like a sidebar row click — the Session catalog
+      itself declares "navigation belongs to view owners" and offers none.
+      `src/client/session-neighbours.js` owns both sources; a boundary click
+      reports through the row's hint (the buttons are never disabled).
     The docked composer contains fixed overlays (`.../contract/slots.ts:333-336`),
     so the menu expands in flow rather than portalling one.
 

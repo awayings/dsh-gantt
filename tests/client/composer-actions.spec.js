@@ -10,6 +10,7 @@ const DOCK = 'conversation.input.dock:gantt-composer-actions'
 afterEach(() => {
   unmountAll()
   vi.useRealTimers()
+  document.querySelector('[data-sidebar-list-area]')?.remove()
 })
 
 /** One SkillEntry-shaped row; `description` stays optional like the contract. */
@@ -82,7 +83,8 @@ function observableOf(initial) {
 
 /**
  * Workspace + Session catalogs over one Workspace, plus the Workspace UI verb
- * the arrows call. `members` is the Host manual order; `rows` overrides fields.
+ * the arrows call. `members` is the Workspace's membership; `rows` overrides
+ * fields, recency included.
  */
 function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse = false } = {}) {
   const workspaceList = observableOf({
@@ -93,10 +95,12 @@ function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse =
     phase: 'ready',
     error: null,
   })
-  const byId = Object.fromEntries(members.map(id => [id, {
+  const byId = Object.fromEntries(members.map((id, index) => [id, {
     id,
     displayTitle: `title of ${id}`,
-    updatedAt: 1,
+    // Members arrive in display order, so recency has to agree with it unless a
+    // case overrides the timestamp.
+    updatedAt: members.length - index,
     running: false,
     blank: false,
     ...(rows[id] ?? {}),
@@ -455,77 +459,112 @@ describe('composer quick actions: skills', () => {
   })
 })
 
+/** Paint a sidebar list of Session rows, the order the arrows read on click. */
+function paintSidebar(ids) {
+  const area = document.createElement('div')
+  area.setAttribute('data-sidebar-list-area', '')
+  for (const id of ids) {
+    const row = document.createElement('div')
+    row.setAttribute('data-row-key', `session:${id}`)
+    area.append(row)
+  }
+  document.body.append(area)
+  return area
+}
+
 describe('composer quick actions: session navigation', () => {
+  it('follows the sidebar it can see, not the catalog order', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2', 'session-3'] })
+    // The sidebar shows a manual order the catalog cannot reproduce.
+    paintSidebar(['session-3', 'session-1', 'session-2'])
+    const row = mountRow({ services: catalog.services })
+    click(row.nextArrow())
+    click(row.prevArrow())
+    expect(catalog.opened).toEqual(['session-2', 'session-3'])
+  })
+
+  it('reports a boundary of the painted list', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const area = paintSidebar(['session-1'])
+    const row = mountRow({ services: catalog.services })
+    click(row.nextArrow())
+    expect(row.hint()).toBe('No next session in this workspace')
+    expect(catalog.opened).toEqual([])
+    area.remove()
+    // With the list gone the catalogs answer again: `session-2` is next.
+    click(row.nextArrow())
+    expect(catalog.opened).toEqual(['session-2'])
+  })
+
   it('walks to the neighbours of the current workspace', () => {
     const catalog = fakeCatalog({ members: ['session-3', 'session-1', 'session-2'] })
     const row = mountRow({ services: catalog.services })
-    expect(row.prevArrow().disabled).toBe(false)
-    expect(row.nextArrow().disabled).toBe(false)
     click(row.prevArrow())
     click(row.nextArrow())
     expect(catalog.opened).toEqual(['session-3', 'session-2'])
   })
 
-  it('disables an arrow with no neighbour and says why', () => {
-    const catalog = fakeCatalog({ members: ['session-1'] })
-    const row = mountRow({ services: catalog.services })
-    expect(row.prevArrow().disabled).toBe(true)
-    expect(row.nextArrow().disabled).toBe(true)
-    expect(row.prevArrow().title).toBe('No previous session in this workspace')
-    expect(row.nextArrow().title).toBe('No next session in this workspace')
-    click(row.prevArrow())
-    click(row.nextArrow())
-    expect(catalog.opened).toEqual([])
-  })
-
-  it('names the Session an arrow would open', () => {
+  it('resolves the pair on click, not from the last render', () => {
     const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
     const row = mountRow({ services: catalog.services })
-    expect(row.nextArrow().title).toBe('Next session · title of session-2')
-    expect(row.prevArrow().title).toBe('No previous session in this workspace')
-  })
-
-  it('follows the catalogs instead of sampling them on click', () => {
-    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
-    const row = mountRow({ services: catalog.services })
-    expect(row.nextArrow().disabled).toBe(false)
-    // Archiving the only neighbour must take the button with it.
+    // A Session the row never rendered with: the click has to see it.
     act(() => {
       catalog.workspaceList.put({
         ...catalog.workspaceList.getSnapshot(),
-        archivedSessionIds: ['session-2'],
+        items: [{
+          workspaceId: 'ws-1',
+          path: '/ws',
+          title: 'ws',
+          createdAt: '',
+          updatedAt: '',
+          sessionIds: ['session-1', 'session-2', 'session-3'],
+        }],
       })
-    })
-    expect(row.nextArrow().disabled).toBe(true)
-    expect(row.nextArrow().title).toBe('No next session in this workspace')
-  })
-
-  it('updates a renamed neighbour label without dropping the target', () => {
-    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
-    const row = mountRow({ services: catalog.services })
-    act(() => {
       const snapshot = catalog.sessionList.getSnapshot()
       catalog.sessionList.put({
         ...snapshot,
-        byId: { ...snapshot.byId, 'session-2': { ...snapshot.byId['session-2'], displayTitle: 'renamed' } },
+        ids: [...snapshot.ids, 'session-3'],
+        byId: {
+          ...snapshot.byId,
+          // current Session in the middle of the new order: session-3, session-1, session-2
+          'session-1': { ...snapshot.byId['session-1'], updatedAt: 5 },
+          'session-2': { ...snapshot.byId['session-2'], updatedAt: 1 },
+          'session-3': { id: 'session-3', displayTitle: 'title of session-3', updatedAt: 99, running: false, blank: false },
+        },
       })
     })
-    expect(row.nextArrow().title).toBe('Next session · renamed')
+    click(row.prevArrow())
+    expect(catalog.opened).toEqual(['session-3'])
+  })
+
+  it('orders by recency rather than by membership', () => {
+    const catalog = fakeCatalog({
+      members: ['session-1', 'session-2', 'session-3'],
+      rows: { 'session-1': { updatedAt: 1 }, 'session-2': { updatedAt: 9 }, 'session-3': { updatedAt: 5 } },
+    })
+    const row = mountRow({ services: catalog.services })
+    // Display order is session-2, session-3, session-1: back from the current
+    // Session reaches session-3, not the previous member.
+    click(row.prevArrow())
+    expect(catalog.opened).toEqual(['session-3'])
+  })
+
+  it('reports a boundary instead of jumping somewhere else', () => {
+    const catalog = fakeCatalog({ members: ['session-1'] })
+    const row = mountRow({ services: catalog.services })
+    click(row.prevArrow())
+    expect(row.hint()).toBe('No previous session in this workspace')
     click(row.nextArrow())
-    expect(catalog.opened).toEqual(['session-2'])
+    expect(row.hint()).toBe('No next session in this workspace')
+    expect(catalog.opened).toEqual([])
   })
 
-  it('drops both arrows without a session catalog to read', () => {
+  it('reads both catalogs on click and subscribes to neither', () => {
     const catalog = fakeCatalog()
-    const row = mountRow({ services: { workspaces: catalog.services.workspaces } })
-    expect(row.prevArrow().disabled).toBe(true)
-    expect(row.nextArrow().disabled).toBe(true)
-  })
-
-  it('drops both arrows without a workspace catalog to read', () => {
-    const catalog = fakeCatalog()
-    const row = mountRow({ services: { sessions: catalog.services.sessions } })
-    expect(row.nextArrow().disabled).toBe(true)
+    mountRow({ services: catalog.services })
+    // Neighbours are not render state any more: nothing is held open.
+    expect(catalog.workspaceList.listenerCount()).toBe(0)
+    expect(catalog.sessionList.listenerCount()).toBe(0)
   })
 
   it('reports a deployment with no selection verb here', () => {
@@ -537,21 +576,25 @@ describe('composer quick actions: session navigation', () => {
     expect(row.hint()).toBe('This deployment cannot switch sessions from here')
   })
 
+  it('reports a host without the session catalog', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({ services: { workspaces: catalog.services.workspaces } })
+    click(row.nextArrow())
+    expect(row.hint()).toBe('This deployment cannot switch sessions from here')
+  })
+
+  it('reports a host without the workspace catalog', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({ services: { sessions: catalog.services.sessions } })
+    click(row.nextArrow())
+    expect(row.hint()).toBe('This deployment cannot switch sessions from here')
+  })
+
   it('reports a selection the Workspace UI refused', () => {
     const catalog = fakeCatalog({ members: ['session-1', 'session-2'], refuse: true })
     const row = mountRow({ services: catalog.services })
     click(row.nextArrow())
     expect(row.hint()).toBe('Could not switch session; try again')
-  })
-
-  it('unsubscribes from both catalogs when the composer goes away', () => {
-    const catalog = fakeCatalog()
-    const row = mountRow({ services: catalog.services })
-    expect(catalog.workspaceList.listenerCount()).toBe(1)
-    expect(catalog.sessionList.listenerCount()).toBe(1)
-    row.view.unmount()
-    expect(catalog.workspaceList.listenerCount()).toBe(0)
-    expect(catalog.sessionList.listenerCount()).toBe(0)
   })
 
   it('labels the arrows in Chinese', () => {
