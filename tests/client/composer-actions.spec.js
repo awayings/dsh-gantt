@@ -62,6 +62,64 @@ function fakeSkillsRemote(resolve) {
   }
 }
 
+/** Bare snapshot source: `getSnapshot`/`subscribe` are the whole service contract. */
+function observableOf(initial) {
+  let value = initial
+  const listeners = new Set()
+  return {
+    getSnapshot: () => value,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    put(next) {
+      value = next
+      for (const listener of listeners) listener()
+    },
+    listenerCount: () => listeners.size,
+  }
+}
+
+/**
+ * Workspace + Session catalogs over one Workspace, plus the Workspace UI verb
+ * the arrows call. `members` is the Host manual order; `rows` overrides fields.
+ */
+function fakeCatalog({ members = ['session-1', 'session-2'], rows = {}, refuse = false } = {}) {
+  const workspaceList = observableOf({
+    items: [{ workspaceId: 'ws-1', path: '/ws', title: 'ws', createdAt: '', updatedAt: '', sessionIds: members }],
+    archivedSessionIds: [],
+    pinnedSessionIds: [],
+    state: 'idle',
+    phase: 'ready',
+    error: null,
+  })
+  const byId = Object.fromEntries(members.map(id => [id, {
+    id,
+    displayTitle: `title of ${id}`,
+    updatedAt: 1,
+    running: false,
+    blank: false,
+    ...(rows[id] ?? {}),
+  }]))
+  const sessionList = observableOf({ ids: members, byId, phase: 'ready', projectionsBySession: {} })
+  const opened = []
+  return {
+    workspaceList,
+    sessionList,
+    opened,
+    services: {
+      workspaces: { list: workspaceList },
+      sessions: { list: sessionList },
+      uiWorkspace: {
+        openSession(id) {
+          if (refuse) throw new Error('selection refused')
+          opened.push(id)
+        },
+      },
+    },
+  }
+}
+
 /** Mount the dock entry; returns the view plus the pieces a test asserts on. */
 function mountRow({ locale = 'en', services = {}, state = {}, session = {}, actions = fakeActions(), withoutGet = false } = {}) {
   const app = setupApp({ locale, services })
@@ -84,6 +142,8 @@ function mountRow({ locale = 'en', services = {}, state = {}, session = {}, acti
     buttons: () => qa(view.container, '.gantt-ca-row .gantt-ca-btn'),
     compact: () => qa(view.container, '.gantt-ca-row .gantt-ca-btn')[0],
     skills: () => qa(view.container, '.gantt-ca-row .gantt-ca-btn')[1],
+    prevArrow: () => qa(view.container, '.gantt-ca-row .gantt-ca-nav')[0],
+    nextArrow: () => qa(view.container, '.gantt-ca-row .gantt-ca-nav')[1],
     menu: () => q(view.container, '.gantt-ca-menu'),
     items: () => qa(view.container, '.gantt-ca-item'),
     hint: () => text(view.container, '.gantt-ca-hint'),
@@ -392,6 +452,113 @@ describe('composer quick actions: skills', () => {
     pendings[1].resolve({ ok: true, value: { skills: [skill('fresh', 'New')] } })
     await flush()
     expect(row.items().map(item => item.querySelector('.gantt-ca-name').textContent)).toEqual(['/fresh'])
+  })
+})
+
+describe('composer quick actions: session navigation', () => {
+  it('walks to the neighbours of the current workspace', () => {
+    const catalog = fakeCatalog({ members: ['session-3', 'session-1', 'session-2'] })
+    const row = mountRow({ services: catalog.services })
+    expect(row.prevArrow().disabled).toBe(false)
+    expect(row.nextArrow().disabled).toBe(false)
+    click(row.prevArrow())
+    click(row.nextArrow())
+    expect(catalog.opened).toEqual(['session-3', 'session-2'])
+  })
+
+  it('disables an arrow with no neighbour and says why', () => {
+    const catalog = fakeCatalog({ members: ['session-1'] })
+    const row = mountRow({ services: catalog.services })
+    expect(row.prevArrow().disabled).toBe(true)
+    expect(row.nextArrow().disabled).toBe(true)
+    expect(row.prevArrow().title).toBe('No previous session in this workspace')
+    expect(row.nextArrow().title).toBe('No next session in this workspace')
+    click(row.prevArrow())
+    click(row.nextArrow())
+    expect(catalog.opened).toEqual([])
+  })
+
+  it('names the Session an arrow would open', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({ services: catalog.services })
+    expect(row.nextArrow().title).toBe('Next session · title of session-2')
+    expect(row.prevArrow().title).toBe('No previous session in this workspace')
+  })
+
+  it('follows the catalogs instead of sampling them on click', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({ services: catalog.services })
+    expect(row.nextArrow().disabled).toBe(false)
+    // Archiving the only neighbour must take the button with it.
+    act(() => {
+      catalog.workspaceList.put({
+        ...catalog.workspaceList.getSnapshot(),
+        archivedSessionIds: ['session-2'],
+      })
+    })
+    expect(row.nextArrow().disabled).toBe(true)
+    expect(row.nextArrow().title).toBe('No next session in this workspace')
+  })
+
+  it('updates a renamed neighbour label without dropping the target', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({ services: catalog.services })
+    act(() => {
+      const snapshot = catalog.sessionList.getSnapshot()
+      catalog.sessionList.put({
+        ...snapshot,
+        byId: { ...snapshot.byId, 'session-2': { ...snapshot.byId['session-2'], displayTitle: 'renamed' } },
+      })
+    })
+    expect(row.nextArrow().title).toBe('Next session · renamed')
+    click(row.nextArrow())
+    expect(catalog.opened).toEqual(['session-2'])
+  })
+
+  it('drops both arrows without a session catalog to read', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ services: { workspaces: catalog.services.workspaces } })
+    expect(row.prevArrow().disabled).toBe(true)
+    expect(row.nextArrow().disabled).toBe(true)
+  })
+
+  it('drops both arrows without a workspace catalog to read', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ services: { sessions: catalog.services.sessions } })
+    expect(row.nextArrow().disabled).toBe(true)
+  })
+
+  it('reports a deployment with no selection verb here', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'] })
+    const row = mountRow({
+      services: { workspaces: catalog.services.workspaces, sessions: catalog.services.sessions },
+    })
+    click(row.nextArrow())
+    expect(row.hint()).toBe('This deployment cannot switch sessions from here')
+  })
+
+  it('reports a selection the Workspace UI refused', () => {
+    const catalog = fakeCatalog({ members: ['session-1', 'session-2'], refuse: true })
+    const row = mountRow({ services: catalog.services })
+    click(row.nextArrow())
+    expect(row.hint()).toBe('Could not switch session; try again')
+  })
+
+  it('unsubscribes from both catalogs when the composer goes away', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ services: catalog.services })
+    expect(catalog.workspaceList.listenerCount()).toBe(1)
+    expect(catalog.sessionList.listenerCount()).toBe(1)
+    row.view.unmount()
+    expect(catalog.workspaceList.listenerCount()).toBe(0)
+    expect(catalog.sessionList.listenerCount()).toBe(0)
+  })
+
+  it('labels the arrows in Chinese', () => {
+    const catalog = fakeCatalog()
+    const row = mountRow({ locale: 'zh', services: catalog.services })
+    expect(row.prevArrow().getAttribute('aria-label')).toBe('上一个会话')
+    expect(row.nextArrow().getAttribute('aria-label')).toBe('下一个会话')
   })
 })
 

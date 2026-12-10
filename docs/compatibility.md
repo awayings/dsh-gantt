@@ -215,9 +215,10 @@ symbols, never bundle line numbers.
     dsh-client-ui-conversation/src/client/contract/slots.ts:305`, rendered by the
     zone at `.../src/client/skeleton/ConversationContent.tsx:169`).
     `src/client/index.js` registers one entry (`gantt-composer-actions`,
-    order 15) and `src/client/composer-actions.js` renders the two buttons. Every
-    face below is resolved per click through `ctx.get`, so an absent service
-    refuses one action instead of failing the entry:
+    order 15) and `src/client/composer-actions.js` renders the row: Compact, the
+    skills dropdown, and the previous/next Session arrows. Every face below is
+    resolved through `ctx.get`, so an absent service refuses one action instead
+    of failing the entry:
     - The dock is **one flex column** above the card, shared with the shell's own
       todo (`order 0`, `.../skeleton/TodoPanel.tsx:116`), goal (`order 10`,
       `dsh: dsh-client-ui-goal/src/client/index.ts:102`) and queue (`order 20`,
@@ -277,6 +278,27 @@ symbols, never bundle line numbers.
       dsh-client-ui-skill/src/client/index.ts:129-132`) fills the dropdown with
       exactly the set the built-in `/` menu offers; a pick only inserts the
       `/name ` literal and never sends.
+    - The two trailing arrows walk the Workspace that owns this Session. Two
+      catalogs answer it, both subscribed (never sampled on click, so a boundary
+      shows as a disabled button): `ctx.get('workspaces')` (service name at
+      `dsh: dsh-api-workspace-controller/src/client/service.ts:126`) supplies
+      membership, the Host manual order (`WorkspaceView.sessionIds`, `dsh:
+      .../src/types.ts:25`) and the archive/pin sets;
+      `ctx.get('sessions')` (`dsh:
+      dsh-api-session-controller/src/client/sessions/service.ts:303`, a
+      `reflect.provide`) supplies one row per catalogued Session, which is where
+      the neighbour labels come from. Selection uses the Workspace UI's own
+      navigation verb `uiWorkspace.openSession(id)` (`dsh:
+      dsh-client-ui-workspace/src/client/navigation.ts:47,302`), so a neighbour
+      opens exactly like a sidebar row click — the Session catalog itself
+      declares "navigation belongs to view owners" and offers none. Order and
+      membership follow that browser's default grouping, because
+      `WorkspaceView.sessionIds` is the Host order while the browser's recency
+      preference is local UI state no other plugin can read: pinned rows lead
+      their section, archived rows and direct-parent subagents are skipped, and
+      only the current blank Session counts as a row (`dsh:
+      dsh-client-ui-workspace/src/client/tree.ts:241-245,270-284`).
+      `src/client/session-neighbours.js` owns that derivation.
     The docked composer contains fixed overlays (`.../contract/slots.ts:333-336`),
     so the menu expands in flow rather than portalling one.
 

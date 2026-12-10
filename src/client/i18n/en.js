@@ -299,4 +299,10 @@ export const DICT_EN = {
   'composer.skills.unavailable': 'This host has no skills service.',
   'composer.skills.error': 'Could not load the skills.',
   'composer.skills.retry': 'Retry',
+  'composer.nav.prev': 'Previous session',
+  'composer.nav.next': 'Next session',
+  'composer.nav.noPrev': 'No previous session in this workspace',
+  'composer.nav.noNext': 'No next session in this workspace',
+  'composer.nav.unavailable': 'This deployment cannot switch sessions from here',
+  'composer.nav.failed': 'Could not switch session; try again',
 }
