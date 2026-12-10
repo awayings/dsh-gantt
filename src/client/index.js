@@ -77,11 +77,16 @@ export const plugin = {
     // resolved per click through `ctx.get`, so a host without the skill remote
     // or the trigger controller keeps the row and refuses the one action it
     // cannot run instead of losing the whole entry.
+    //
+    // Order 15 keeps the row *above* the harness queue dock (order 20). That
+    // dock ends with `margin-bottom: -(stack-gap + 3px)` so its panel tucks
+    // under the input card as one attached surface — it only reads correctly
+    // as the last dock item, so this row must never sort after it.
     const getService = name => (typeof ctx.get === 'function' ? ctx.get(name) : undefined)
     ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
       name: 'conversation.input.dock',
       id: 'gantt-composer-actions',
-      order: 30,
+      order: 15,
     }, props => h(ComposerActions, { ...props, t, getService })))
     // After both keyed entries exist: the layout rejects an unknown panel id.
     restorePanel(ctx)

@@ -404,3 +404,38 @@ describe('composer quick actions: skills', () => {
     expect(row.items().map(item => item.querySelector('.gantt-ca-name').textContent)).toEqual(['/fresh'])
   })
 })
+
+/** One rule block from the row's own style child, whitespace collapsed. */
+function ruleOf(container, selector) {
+  const sheet = q(container, 'style').textContent.replaceAll(/\s+/g, ' ')
+  const start = sheet.indexOf(`${selector} {`)
+  expect(start).toBeGreaterThan(-1)
+  return sheet.slice(start, sheet.indexOf('}', start))
+}
+
+describe('composer quick actions: dock geometry', () => {
+  it('keeps the row on the composer card width axis', () => {
+    const row = mountRow()
+    const track = ruleOf(row.view.container, '.gantt-ca')
+    // The dock stack spans the whole column: reproducing the card's own width
+    // axis (side clearance, capped by the card cap) is what lands the buttons
+    // on the card's left stroke instead of the pane's edge.
+    expect(track).toContain('width: calc(100% - 2 * var(--dsh-composer-side-clearance, 16px))')
+    expect(track).toContain('max-width: var(--dsh-composer-card-max-width, 952px)')
+    expect(track).toContain('margin: 0 auto')
+  })
+
+  it('stacks in flow with the other dock items instead of overlaying them', () => {
+    const row = mountRow()
+    click(row.skills())
+    // The todo, goal and queue docks share this column; an out-of-flow row or
+    // menu would cover them (and the docked composer clips fixed overlays).
+    for (const selector of ['.gantt-ca', '.gantt-ca-menu']) {
+      const rule = ruleOf(row.view.container, selector)
+      expect(rule).not.toContain('position:')
+      expect(rule).not.toContain('z-index:')
+    }
+    expect(ruleOf(row.view.container, '.gantt-ca')).toContain('flex: none')
+    expect(ruleOf(row.view.container, '.gantt-ca-menu')).toContain('width: min(420px, 100%)')
+  })
+})

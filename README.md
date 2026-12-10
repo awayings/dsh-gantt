@@ -47,11 +47,13 @@
 | 中央页面 | `main` | key `today` |
 | 会话侧栏 tab | `dsh-better-sidebar` | `registerTab` id `gantt`，`single: true` |
 | 工作台 tab | `dsh-better-sidebar` | `registerTab` id `gantt-work`，`single: true` |
-| 主对话框输入框上方 | `conversation.input.dock` | id `gantt-composer-actions`，order 30 |
+| 主对话框输入框上方 | `conversation.input.dock` | id `gantt-composer-actions`，order 15（须小于 20，见下） |
 
 点侧栏图标即像内置 Plugins / Schedules 页一样选中对应的 `main` 页面。
 
 输入框上方那一行是**输入框快捷条**：点「压缩」直接执行 `/compact`（对话运行中、输入框有文字或附件时禁用并在 tooltip 说明原因）；点「技能」展开本会话用户可调用的技能，选中只把 `/名字 ` 插入输入框，不会替你发送。压缩前会先用内置 `/` 菜单同一套 claim 解析确认命令存在——不存在的部署只提示不发送，避免把 `/compact` 当普通消息发出去。缺技能服务或命令目录的宿主保留按钮并就地提示，不会整个消失。
+
+这一行与壳子自己的任务清单、目标条、待发队列共用同一条输入框上方的纵向栈（`conversation.input.dock`），四者都是流内排布：它会顺次排在任务清单下方，不会盖住对方。左边缘按输入框卡片自身的宽度轴对齐（随卡片同宽同居中，含嵌入式变体）。order 必须是 15 这类小于 20 的值——队列条（order 20）用负下边距把自己贴到输入卡片上，只有栈里最后一项才能这么贴，排到它后面这一行就会被压进队列面板。
 
 ## 安装
 

@@ -1,8 +1,10 @@
 // Composer quick actions: a one-click `/compact` and a dropdown over the
 // Session's user-invocable skills, rendered in the `conversation.input.dock`
-// list slot. The shell renders that slot full width directly above the
-// composer card, so the menu expands in flow instead of portalling a fixed
-// overlay (the docked composer clips those; see the slot contract).
+// list slot. That slot is one flex column above the composer card shared with
+// the shell's todo, goal and queue docks, all of them in flow: this row only
+// stacks, it never overlays them (so the menu expands in flow too — a fixed
+// overlay would both collide with those docks and be clipped by the docked
+// composer, see the slot contract).
 //
 // The two actions take deliberately different paths through the composer:
 // `/compact` is a host command, so it is gated on the same trigger claim the
@@ -22,7 +24,12 @@ const CLAIM_TIMEOUT_MS = 5000
 const HINT_TIMEOUT_MS = 4000
 
 const CSS = `
-.gantt-ca { display: block; padding: 0 0 8px; }
+/* Left edge on the composer card's own stroke: the dock stack spans the whole
+   column, so the row reproduces the card's width axis (side clearance, capped
+   by the card cap) instead of stretching across the pane. */
+.gantt-ca { display: block; flex: none; box-sizing: border-box; margin: 0 auto;
+  width: calc(100% - 2 * var(--dsh-composer-side-clearance, 16px));
+  max-width: var(--dsh-composer-card-max-width, 952px); }
 .gantt-ca-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .gantt-ca-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 10px;
   border: 1px solid var(--dsw-alias-border-l2); border-radius: 999px; background: transparent;
@@ -36,6 +43,7 @@ const CSS = `
 .gantt-ca-caret { font-size: 9px; opacity: .7; }
 .gantt-ca-hint { font-size: var(--dsh-content-font-size-secondary, 12px); color: var(--dsw-alias-label-tertiary); }
 .gantt-ca-menu { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; padding: 4px;
+  width: min(420px, 100%);
   max-height: 264px; overflow-y: auto; border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-md, 8px); background: var(--dsw-alias-bg-layer-1);
   box-shadow: 0 8px 24px rgba(0, 0, 0, .16); }

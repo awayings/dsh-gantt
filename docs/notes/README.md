@@ -40,3 +40,4 @@ record or a dated line in the existing one.
 | 2026-11-29 | 0.2.2-rc.5 | 1.8.9 | PARTIAL | Automated gate passes; docs audit fixed stale copies; client seam citations need re-location; full acceptance pending |
 | 2026-11-30 | 0.2.2-rc.5 | 1.8.9 | PARTIAL | Gate, disposable install, all 28 routes, schema 11, and timezone overrides pass; client citations moved to `src/`; GUI, live slots, and native prompt context not run |
 | 2026-12-10 | 0.2.2-rc.5 | 1.8.10 | ACCEPTED (scoped) | New client seam `conversation.input.dock` for the composer shortcut row; gate green, seam verified by installed-source read plus 25 unit cases; no upgrade pass rerun |
+| 2026-12-10 | 0.2.2-rc.5 | 1.8.10 | ACCEPTED (scoped) | Dock placement refinement: order 30 → 15 (queue dock owns the card tuck), row re-anchored to the composer card's width axis; gate green, 27 unit cases, `< 20` order pinned by test |

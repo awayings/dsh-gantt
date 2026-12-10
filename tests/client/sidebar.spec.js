@@ -37,8 +37,12 @@ describe('plugin registration', () => {
     expect(page.def).toEqual({ name: 'main', key: 'gantt' })
     // Two sidebar rows, two keyed pages, and the composer quick-action row.
     expect(app.registrations.size).toBe(5)
-    expect(app.registrations.get('conversation.input.dock:gantt-composer-actions').def)
-      .toMatchObject({ name: 'conversation.input.dock', id: 'gantt-composer-actions', order: 30 })
+    const dock = app.registrations.get('conversation.input.dock:gantt-composer-actions').def
+    expect(dock).toMatchObject({ name: 'conversation.input.dock', id: 'gantt-composer-actions', order: 15 })
+    // The harness queue dock sorts at 20 and ends with a negative bottom margin
+    // that tucks its panel under the input card; only the last dock item can
+    // own that tuck, so this row must stay above it.
+    expect(dock.order).toBeLessThan(20)
   })
 
   it('registers a complete en/zh dictionary pair with no key drift', () => {

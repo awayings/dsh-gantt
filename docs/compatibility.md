@@ -210,14 +210,35 @@ symbols, never bundle line numbers.
     `systemPrompt`/`tools` seams.
 
 15. **Composer quick actions ride `conversation.input.dock` (client).** The
-    harness declares that slot as a full-width list above the composer card,
-    scope `session`, owner `InputZone` (`dsh:
+    harness declares that slot as a list above the composer card, scope
+    `session`, owner `InputZone` (`dsh:
     dsh-client-ui-conversation/src/client/contract/slots.ts:305`, rendered by the
     zone at `.../src/client/skeleton/ConversationContent.tsx:169`).
     `src/client/index.js` registers one entry (`gantt-composer-actions`,
-    order 30) and `src/client/composer-actions.js` renders the two buttons. Every
+    order 15) and `src/client/composer-actions.js` renders the two buttons. Every
     face below is resolved per click through `ctx.get`, so an absent service
     refuses one action instead of failing the entry:
+    - The dock is **one flex column** above the card, shared with the shell's own
+      todo (`order 0`, `.../skeleton/TodoPanel.tsx:116`), goal (`order 10`,
+      `dsh: dsh-client-ui-goal/src/client/index.ts:102`) and queue (`order 20`,
+      `.../queue/QueueDock.tsx:397`) docks; `list` renders its winners sorted
+      ascending by `order` behind `display: contents` anchors
+      (`dsh: dsh-client-ui-renderer/src/client/scoped-slots.tsx:1498-1511`), so
+      the dock items are siblings in that column
+      (`.../skeleton/ConversationRoot.module.css:419-427`). Items therefore
+      stack and cannot cover each other, but a sibling's negative margin lands on
+      whatever sorts next: the queue dock tucks itself under the card with
+      `margin-bottom: -(stack-gap + 3px)`
+      (`.../queue/QueueDock.module.css:21`), which only works while it stays
+      last — **this entry must keep sorting before `order 20`**, and
+      `tests/client/sidebar.spec.js` pins that.
+    - The row reproduces the card's width axis rather than the column's: the card
+      is `min(100% - 2·clearance, card-cap)` centered by its own root
+      (`.../skeleton/InputBar.module.css:10,44`, variables declared on `.body` at
+      `.../skeleton/ConversationRoot.module.css:472-474`, embedded overrides at
+      `:480-482`), so the row uses the same two variables to land on the card's
+      left stroke. Every dock card uses that axis too, inset by its own insets
+      (`.../skeleton/TodoPanel.module.css:6,15`; `.../queue/QueueDock.module.css:5-21`).
     - Compact uses `inputActions` (`.../contract/input.ts:264`):
       `setDraft('/compact')` then `submit()`, and `useInput` (`.../contract/slots.ts:399`)
       subscriptions on `draft`/`phase`/`attachmentIds` plus the owner
