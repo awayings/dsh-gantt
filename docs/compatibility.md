@@ -239,15 +239,40 @@ symbols, never bundle line numbers.
       `:480-482`), so the row uses the same two variables to land on the card's
       left stroke. Every dock card uses that axis too, inset by its own insets
       (`.../skeleton/TodoPanel.module.css:6,15`; `.../queue/QueueDock.module.css:5-21`).
-    - Compact uses `inputActions` (`.../contract/input.ts:264`):
-      `setDraft('/compact')` then `submit()`, and `useInput` (`.../contract/slots.ts:399`)
-      subscriptions on `draft`/`phase`/`attachmentIds` plus the owner
-      `session.running` (`.../contract/slots.ts:449`) disable the button while
-      the composer is busy or holds text/attachments.
-    - `inputTriggers.resolveClaim('/compact', signal)` (`.../contract/input.ts:129`)
-      gates the command: a draft that no source claims would submit as a plain
-      message, so the row refuses with a hint instead. This is the same claim the
-      built-in `/` menu resolves, warmed on demand.
+    - Compact fires the bare host command straight through the Remote
+      namespace: `remote.commands.execute(sessionId, '/compact', [])` (`dsh:
+      dsh-commands/lib/typert.remote-client.d.ts`). Every mounted Remote
+      namespace is registered as the Cordis service `remote.<namespace>` (`dsh:
+      dsh-api-gateway/src/client/index.ts:765-767`), so it resolves through
+      `ctx.get` exactly like `remote.skills` below. This is the RPC the
+      composer's own submit transaction ends on (`dsh:
+      dsh-client-ui-commands/src/client/service.ts:423`; its bare-enter
+      shortcut is `runDetached` at `:466`), and the host
+      appends `command/run`/`command/done` itself (`dsh:
+      dsh-commands/src/index.ts:361`), so the transcript renders the command
+      node a typed invocation would produce while the composer draft is never
+      touched. Three answers are distinguished: `!ok` = transport failure; `ok`
+      with `value === undefined` = the host resolved neither syntax nor name, so
+      nothing ran and nothing was logged ("no `/compact` here"); `ok` with an
+      `error` result = the host's refusal text, surfaced verbatim because the
+      shell's error-surface policy keeps command failures unlocalized (`dsh:
+      dsh-client-ui-plan/src/client/index.ts:130`).
+    - The composer's own path is deliberately unused. `/compact` declares no
+      `input` (`dsh: dsh-command-compact/src/index.ts:103`), so it never
+      produces a `leadingInput` claim (`dsh:
+      dsh-client-ui-commands/src/client/service.ts:295-301`), and
+      `resolveClaim` (`dsh: dsh-client-ui-conversation/src/client/contract/input.ts:129`)
+      lives on the per-session controller reachable only through
+      `inputTriggers.sessionOf(actx)` (`dsh:
+      dsh-client-ui-input-trigger/src/client/service.ts:90`) — never on
+      `ctx.get('inputTriggers')`, which is the root registry
+      (`registerSource`/`sessionOf`). A bare draft submit would work
+      (`matchEnter` consumes the token and runs it detached, `dsh:
+      dsh-client-ui-commands/src/client/service.ts:363-365`) but falls through to
+      a plain message when the name is unknown; the RPC answers that question
+      instead of guessing. `useInput` (`.../contract/slots.ts:399`) subscribes to
+      `phase` and the owner `session.running` (`.../contract/slots.ts:449`) to
+      disable the button while the composer or the agent is mid-flight.
     - `remote.skills.list({ sessionId }, signal)` (`dsh:
       dsh-client-ui-skill/src/client/index.ts:129-132`) fills the dropdown with
       exactly the set the built-in `/` menu offers; a pick only inserts the

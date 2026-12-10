@@ -22,24 +22,33 @@ function inputHook(state) {
   return selector => selector(state)
 }
 
-/** InputActions fake: records the two verbs the row uses and the insertion span. */
+/** InputActions fake: records the one composer verb the row still uses. */
 function fakeActions() {
   const calls = []
   return {
     calls,
     captureInsertion: () => ({ from: 0, to: 0, rev: 3 }),
-    setDraft(value) {
-      calls.push(['setDraft', value])
-    },
-    submit() {
-      calls.push(['submit'])
-    },
     insertText(value, span) {
       calls.push(['insertText', value, span])
       return true
     },
   }
 }
+
+/** commands Remote fake; `resolve` decides each `execute` settlement. */
+function fakeCommandsRemote(resolve) {
+  const calls = []
+  return {
+    calls,
+    async execute(sessionId, line, attachments) {
+      calls.push({ sessionId, line, attachments })
+      return resolve(sessionId, line)
+    },
+  }
+}
+
+/** One successful `commands/execute` acknowledgement for `/compact`. */
+const COMPACT_OK = { ok: true, value: { commandId: 'c1', result: { kind: 'success', text: 'Compacted 3 history items.' } } }
 
 /** skills Remote fake; `resolve` decides each `list` settlement. */
 function fakeSkillsRemote(resolve) {
@@ -82,38 +91,56 @@ function mountRow({ locale = 'en', services = {}, state = {}, session = {}, acti
 }
 
 describe('composer quick actions: compact', () => {
-  it('resolves the command claim, then submits the /compact draft', async () => {
-    const claims = []
-    const triggers = {
-      resolveClaim(token, signal) {
-        claims.push({ token, aborted: signal.aborted })
-        return Promise.resolve({ name: 'compact', token: '/compact' })
-      },
-    }
-    const row = mountRow({ services: { inputTriggers: triggers } })
+  it('fires the host /compact command without touching the composer', async () => {
+    const commands = fakeCommandsRemote(() => COMPACT_OK)
+    const row = mountRow({ services: { 'remote.commands': commands } })
     expect(row.compact().disabled).toBe(false)
     click(row.compact())
     await flush()
-    expect(claims).toHaveLength(1)
-    expect(claims[0].token).toBe('/compact')
-    expect(row.actions.calls).toEqual([['setDraft', '/compact'], ['submit']])
+    expect(commands.calls).toEqual([{ sessionId: 'session-1', line: '/compact', attachments: [] }])
+    expect(row.actions.calls).toEqual([])
     expect(row.hint()).toBeNull()
   })
 
-  it('refuses when no trigger source claims the token', async () => {
-    const triggers = { resolveClaim: () => Promise.resolve(undefined) }
-    const row = mountRow({ services: { inputTriggers: triggers } })
+  it('reports a deployment whose host resolves no /compact definition', async () => {
+    const commands = fakeCommandsRemote(() => ({ ok: true, value: undefined }))
+    const row = mountRow({ services: { 'remote.commands': commands } })
     click(row.compact())
     await flush()
-    expect(row.actions.calls).toEqual([])
     expect(row.hint()).toBe('This deployment has no /compact command')
   })
 
-  it('refuses when the host exposes no trigger controller', async () => {
+  it('reports a failed execution call', async () => {
+    const commands = fakeCommandsRemote(() => ({ ok: false, error: { code: 'internal', message: 'boom' } }))
+    const row = mountRow({ services: { 'remote.commands': commands } })
+    click(row.compact())
+    await flush()
+    expect(row.hint()).toBe('The compact command did not start; try again')
+  })
+
+  it('surfaces the host refusal text verbatim', async () => {
+    const refusal = 'Compaction is unavailable because this process has an active compaction, or the agent is not idle.'
+    const commands = fakeCommandsRemote(() => ({
+      ok: true, value: { commandId: 'c1', result: { kind: 'error', text: refusal } },
+    }))
+    const row = mountRow({ services: { 'remote.commands': commands } })
+    click(row.compact())
+    await flush()
+    expect(row.hint()).toBe(refusal)
+  })
+
+  it('reports a transport rejection', async () => {
+    const commands = fakeCommandsRemote(() => Promise.reject(new Error('socket closed')))
+    const row = mountRow({ services: { 'remote.commands': commands } })
+    click(row.compact())
+    await flush()
+    expect(row.hint()).toBe('The compact command did not start; try again')
+  })
+
+  it('refuses when the host exposes no commands remote', async () => {
     const row = mountRow()
     click(row.compact())
     await flush()
-    expect(row.actions.calls).toEqual([])
     expect(row.hint()).toBe('This deployment has no /compact command')
   })
 
@@ -121,33 +148,17 @@ describe('composer quick actions: compact', () => {
     const row = mountRow({ withoutGet: true })
     click(row.compact())
     await flush()
-    expect(row.actions.calls).toEqual([])
     expect(row.hint()).toBe('This deployment has no /compact command')
   })
 
-  it('reports a claim warmup failure instead of sending a plain message', async () => {
-    const triggers = { resolveClaim: () => Promise.reject(new Error('catalog down')) }
-    const row = mountRow({ services: { inputTriggers: triggers } })
+  it('stays enabled while the composer holds a draft it never touches', async () => {
+    const commands = fakeCommandsRemote(() => COMPACT_OK)
+    const row = mountRow({ services: { 'remote.commands': commands }, state: { draft: 'hello' } })
+    expect(row.compact().disabled).toBe(false)
     click(row.compact())
     await flush()
+    expect(commands.calls).toHaveLength(1)
     expect(row.actions.calls).toEqual([])
-    expect(row.hint()).toBe('The compact command did not start; try again')
-  })
-
-  it('stays disabled while the composer holds a draft', async () => {
-    const triggers = { resolveClaim: () => Promise.resolve({ name: 'compact' }) }
-    const row = mountRow({ services: { inputTriggers: triggers }, state: { draft: 'hello' } })
-    expect(row.compact().disabled).toBe(true)
-    expect(row.compact().title).toBe('Clear the composer (text and attachments) first')
-    click(row.compact())
-    await flush()
-    expect(row.actions.calls).toEqual([])
-  })
-
-  it('stays disabled while the composer holds attachments', () => {
-    const row = mountRow({ state: { attachmentIds: ['a1'] } })
-    expect(row.compact().disabled).toBe(true)
-    expect(row.compact().title).toBe('Clear the composer (text and attachments) first')
   })
 
   it('stays disabled while the agent is running', () => {
@@ -162,41 +173,20 @@ describe('composer quick actions: compact', () => {
     expect(row.compact().title).toBe('The agent is busy; compact once it is idle')
   })
 
-  it('shows the in-flight title and ignores a second press while the claim resolves', async () => {
+  it('shows the in-flight title and ignores a second press while the command runs', async () => {
     let release
-    const triggers = {
-      resolveClaim: () => new Promise((resolve) => {
-        release = resolve
-      }),
-    }
-    const row = mountRow({ services: { inputTriggers: triggers } })
+    const commands = fakeCommandsRemote(() => new Promise((resolve) => {
+      release = resolve
+    }))
+    const row = mountRow({ services: { 'remote.commands': commands } })
     click(row.compact())
     expect(row.compact().disabled).toBe(true)
     expect(row.compact().title).toBe('Compacting…')
     click(row.compact())
-    release({ name: 'compact' })
+    release(COMPACT_OK)
     await flush()
-    expect(row.actions.calls).toEqual([['setDraft', '/compact'], ['submit']])
+    expect(commands.calls).toHaveLength(1)
     expect(row.compact().disabled).toBe(false)
-  })
-
-  it('gives up when the claim warmup outlives the timeout', async () => {
-    vi.useFakeTimers()
-    const triggers = {
-      resolveClaim: (token, signal) => new Promise((resolve, reject) => {
-        signal.addEventListener('abort', () => reject(new Error('claim warmup timed out')))
-      }),
-    }
-    const row = mountRow({ services: { inputTriggers: triggers } })
-    click(row.compact())
-    await flushMicrotasks()
-    expect(row.compact().title).toBe('Compacting…')
-    await act(async () => {
-      vi.advanceTimersByTime(5000)
-    })
-    await flushMicrotasks()
-    expect(row.actions.calls).toEqual([])
-    expect(row.hint()).toBe('The compact command did not start; try again')
   })
 
   it('titles the idle button with what it does', () => {

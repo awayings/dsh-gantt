@@ -290,7 +290,6 @@ export const DICT_ZH = {
   'composer.compact.title': '一键压缩当前对话历史（等同输入 /compact）',
   'composer.compact.running': '正在压缩…',
   'composer.compact.busy': '对话正在运行，等它空闲再压缩',
-  'composer.compact.clear': '先清空输入框（含附件）再压缩',
   'composer.compact.unavailable': '当前部署没有 /compact 命令',
   'composer.compact.failed': '压缩命令没有启动，请重试',
   'composer.skills': '技能',

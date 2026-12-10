@@ -290,7 +290,6 @@ export const DICT_EN = {
   'composer.compact.title': 'Compact this conversation in one click (same as /compact)',
   'composer.compact.running': 'Compacting…',
   'composer.compact.busy': 'The agent is busy; compact once it is idle',
-  'composer.compact.clear': 'Clear the composer (text and attachments) first',
   'composer.compact.unavailable': 'This deployment has no /compact command',
   'composer.compact.failed': 'The compact command did not start; try again',
   'composer.skills': 'Skills',

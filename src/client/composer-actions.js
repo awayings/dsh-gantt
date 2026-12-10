@@ -6,20 +6,25 @@
 // overlay would both collide with those docks and be clipped by the docked
 // composer, see the slot contract).
 //
-// The two actions take deliberately different paths through the composer:
-// `/compact` is a host command, so it is gated on the same trigger claim the
-// built-in `/` menu resolves and then submitted through the input machine
-// (a bare draft submit would otherwise fall through to a plain message when
-// the command is absent). A skill pick only inserts its `/name ` literal, the
-// same text the built-in skill list inserts, and never sends on its own.
+// The two actions take deliberately different paths:
+// - `/compact` is a bare host command (no free-form input), so it is fired
+//   straight through `remote.commands.execute`, the same RPC the composer's
+//   submit transaction ends on. The host appends `command/run`/`command/done`
+//   itself, so the transcript renders the command node exactly as a typed
+//   invocation would, and the composer draft is never touched. Going through
+//   the composer instead cannot work: a bare command produces no
+//   `leadingInput` claim, and `inputTriggers` exposes claims only on a
+//   per-session controller that a slot without a session-scoped Context
+//   cannot reach (`ctx.inputTriggers` is the root service: `registerSource`
+//   plus `sessionOf(actx)`).
+// - A skill pick only inserts its `/name ` literal, the same text the built-in
+//   skill list inserts, and never sends on its own.
 import { useEffect, useRef, useState } from 'react'
 import { h } from './dom.js'
 
 const COMPACT_TOKEN = '/compact'
 /** Settled submit plane; anything else means the composer is mid-flight. */
 const IDLE_PHASE = 'plain'
-/** Claim warmup may cross the host RPC boundary; never hang the button. */
-const CLAIM_TIMEOUT_MS = 5000
 /** Inline hint lifetime for a refused action. */
 const HINT_TIMEOUT_MS = 4000
 
@@ -63,17 +68,6 @@ const CSS = `
 /** Menu states: `cold` never opened, the rest mirror one fetch lifecycle. */
 const COLD_MENU = { kind: 'cold', skills: [] }
 
-/** Resolve the `/compact` claim, bounded so a slow catalog cannot wedge the button. */
-async function resolveCompactClaim(triggers) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), CLAIM_TIMEOUT_MS)
-  try {
-    return await triggers.resolveClaim(COMPACT_TOKEN, controller.signal)
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 /**
  * Floating quick actions above the main composer: one-click `/compact` plus a
  * dropdown of the skills this Session can invoke.
@@ -82,9 +76,7 @@ async function resolveCompactClaim(triggers) {
  */
 export function ComposerActions(props) {
   const { session, useInput, inputActions, t, getService } = props
-  const draft = useInput(state => state.draft)
   const phase = useInput(state => state.phase)
-  const attachments = useInput(state => state.attachmentIds.length)
   const [open, setOpen] = useState(false)
   const [menu, setMenu] = useState(COLD_MENU)
   const [pending, setPending] = useState(false)
@@ -162,12 +154,10 @@ export function ComposerActions(props) {
     setOpen(false)
   }
 
-  const compactDisabled = pending || session.running === true || phase !== IDLE_PHASE ||
-    draft.trim() !== '' || attachments > 0
+  const compactDisabled = pending || session.running === true || phase !== IDLE_PHASE
   const compactTitle = () => {
     if (pending) return t('composer.compact.running')
     if (session.running === true || phase !== IDLE_PHASE) return t('composer.compact.busy')
-    if (draft.trim() !== '' || attachments > 0) return t('composer.compact.clear')
     return t('composer.compact.title')
   }
 
@@ -175,18 +165,24 @@ export function ComposerActions(props) {
     setHint('')
     setPending(true)
     try {
-      const triggers = getService === undefined ? undefined : getService('inputTriggers')
-      if (triggers === undefined) {
+      const commands = getService === undefined ? undefined : getService('remote.commands')
+      if (commands === undefined) {
         setHint(t('composer.compact.unavailable'))
         return
       }
-      const claim = await resolveCompactClaim(triggers)
-      if (claim === undefined) {
+      const result = await commands.execute(session.sessionId, COMPACT_TOKEN, [])
+      if (!result.ok) {
+        setHint(t('composer.compact.failed'))
+      } else if (result.value === undefined) {
+        // The host resolved neither syntax nor name, so nothing ran and
+        // nothing was logged: this deployment has no `/compact`.
         setHint(t('composer.compact.unavailable'))
-        return
+      } else if (result.value.result.kind === 'error') {
+        // Host-owned refusal text, surfaced verbatim: the shell's error-surface
+        // policy keeps command failure strings unlocalized
+        // (`dsh-client-ui-plan/src/client/index.ts:130`).
+        setHint(result.value.result.text)
       }
-      inputActions.setDraft(COMPACT_TOKEN)
-      inputActions.submit()
     } catch {
       setHint(t('composer.compact.failed'))
     } finally {
