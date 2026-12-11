@@ -904,7 +904,8 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/tasks \
   date (plain today without a parent); `endDate` defaults to
   `startDate + 3 days`.
 - `status` defaults to `todo`; `progress` defaults from the status
-  (`done` → 100, `todo` → 0, `blocked` → 0, `in_progress` → 50).
+  (`done` → 100, `waiting` → 100, `todo` → 0, `blocked` → 0,
+  `in_progress` → 50).
 - `kind` defaults to `task`; `ref` defaults to `''`. Supplying a non-empty `ref`
   that already exists for the same `kind` is a `409`.
 - The new task is appended after its siblings and ancestor rollups are
@@ -928,13 +929,17 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/task/update \
 - `tags`, when supplied, replaces the label array as a whole; `null` clears it.
 - `parentId: null` (or `""`) moves the task to the root. Moving a task under one
   of its own descendants, or under itself, is rejected.
-- A move re-numbers both affected branches and appends the task after its new
-  siblings.
+- A move appends the task as the last sibling under its new parent: only the
+  moved subtree takes new numbers, and the siblings it left or joined keep
+  theirs.
 - Status/progress pairing:
-  - `status` alone maps progress (`done` → 100, `todo` → 0, `blocked` keeps the
-    current progress, `in_progress` keeps a current value in 1–99 else 50).
-  - `progress` alone derives status (`100` → `done`, `0` → `todo`, otherwise
-    `in_progress`, except a currently `blocked` task stays `blocked`).
+  - `status` alone maps progress (`done` → 100, `waiting` → 100, `todo` → 0,
+    `blocked` keeps the current progress, `in_progress` keeps a current value
+    in 1–99 else 50).
+  - `progress` alone derives status (`100` → `done`, except a `waiting` task
+    stays `waiting`; a `waiting` task below 100 becomes `in_progress`; `0` →
+    `todo`; otherwise `in_progress`, except a currently `blocked` task stays
+    `blocked`).
   - Both supplied are stored as given.
 - Ancestor rollups are recomputed for the old and the new parent.
 
