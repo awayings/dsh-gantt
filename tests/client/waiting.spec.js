@@ -231,4 +231,12 @@ describe('blocked reason in the task dialog', () => {
     const options = [...status.querySelectorAll('option')].map(option => option.value)
     expect(options).toEqual(['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'])
   })
+
+  it('cycles a waiting task straight to done', async () => {
+    const { calls, view } = await render()
+    click(q(row(view.container, '1.1 Verify build'), '.gantt-status'))
+    await flush()
+    const bodies = calls.filter(call => call.path === STATUS).map(requestBody)
+    expect(bodies).toEqual([{ id: 'c1', status: 'done' }])
+  })
 })

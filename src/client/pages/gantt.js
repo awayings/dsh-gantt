@@ -304,8 +304,11 @@ export function GanttPage({ ctx }) {
     }
   }, [refreshWithToast, t])
   const cycleStatus = useCallback(async (task) => {
+    // A waiting task has already done the work, so the next quick state is
+    // done (verified); every other status cycles todo → in_progress → done and
+    // an unknown/blocked/cancelled row returns to todo.
     const base = task.status === 'blocked' || task.status === 'cancelled' ? 'todo' : task.status
-    const next = base === 'todo' ? 'in_progress' : base === 'in_progress' ? 'done' : 'todo'
+    const next = base === 'waiting' ? 'done' : base === 'todo' ? 'in_progress' : base === 'in_progress' ? 'done' : 'todo'
     try {
       await requestJson('api/gantt/task/status', {
         method: 'POST',
