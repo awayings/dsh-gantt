@@ -19,12 +19,13 @@ const MAX_REPORT = 4000
 const MAX_AGENT_REF = 100
 const MAX_TAGS = 20
 const MAX_TAG_LENGTH = 40
+const MAX_BLOCKED_REASON = 500
 
-const TASK_COLUMNS = 'id, parent_id AS parentId, title, description, status, progress, start_date AS startDate, end_date AS endDate, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt, kind, ref, state, lane, dep, done_when AS doneWhen, landing, estimate, category, inspiration, links, tags, source, operator_id AS operatorId, completed_by_id AS completedById, report'
+const TASK_COLUMNS = 'id, parent_id AS parentId, title, description, status, progress, start_date AS startDate, end_date AS endDate, sort_order AS sortOrder, created_at AS createdAt, updated_at AS updatedAt, kind, ref, state, lane, dep, done_when AS doneWhen, landing, estimate, category, inspiration, links, tags, source, operator_id AS operatorId, completed_by_id AS completedById, report, blocked_reason AS blockedReason'
 export const TASK_SELECT = `SELECT ${TASK_COLUMNS} FROM tasks`
-export const INSERT_TASK = 'INSERT INTO tasks (id, parent_id, title, description, status, progress, start_date, end_date, sort_order, kind, ref, state, lane, dep, done_when, landing, estimate, category, inspiration, links, tags, source, operator_id, completed_by_id, report, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-export const UPDATE_TASK = 'UPDATE tasks SET parent_id = ?, title = ?, description = ?, status = ?, progress = ?, start_date = ?, end_date = ?, sort_order = ?, kind = ?, ref = ?, state = ?, lane = ?, dep = ?, done_when = ?, landing = ?, estimate = ?, category = ?, inspiration = ?, links = ?, tags = ?, source = ?, operator_id = ?, completed_by_id = ?, report = ?, updated_at = ? WHERE id = ?'
-export const UPDATE_MATERIALIZED = 'UPDATE tasks SET parent_id = ?, title = ?, description = ?, status = ?, progress = ?, start_date = ?, end_date = ?, sort_order = ?, state = ?, lane = ?, dep = ?, done_when = ?, landing = ?, estimate = ?, category = ?, inspiration = ?, links = ?, tags = ?, operator_id = ?, completed_by_id = ?, report = ?, updated_at = ? WHERE id = ?'
+export const INSERT_TASK = 'INSERT INTO tasks (id, parent_id, title, description, status, progress, start_date, end_date, sort_order, kind, ref, state, lane, dep, done_when, landing, estimate, category, inspiration, links, tags, source, operator_id, completed_by_id, report, blocked_reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+export const UPDATE_TASK = 'UPDATE tasks SET parent_id = ?, title = ?, description = ?, status = ?, progress = ?, start_date = ?, end_date = ?, sort_order = ?, kind = ?, ref = ?, state = ?, lane = ?, dep = ?, done_when = ?, landing = ?, estimate = ?, category = ?, inspiration = ?, links = ?, tags = ?, source = ?, operator_id = ?, completed_by_id = ?, report = ?, blocked_reason = ?, updated_at = ? WHERE id = ?'
+export const UPDATE_MATERIALIZED = 'UPDATE tasks SET parent_id = ?, title = ?, description = ?, status = ?, progress = ?, start_date = ?, end_date = ?, sort_order = ?, state = ?, lane = ?, dep = ?, done_when = ?, landing = ?, estimate = ?, category = ?, inspiration = ?, links = ?, tags = ?, operator_id = ?, completed_by_id = ?, report = ?, blocked_reason = ?, updated_at = ? WHERE id = ?'
 
 /** Recorded trajectory actions; the closed vocabulary of `task_events.action`. */
 export const EVENT_ACTIONS = /** @type {const} */ (['create', 'update', 'complete', 'decompose', 'track'])
@@ -48,26 +49,26 @@ export const SEED_TASKS = [
 /** @typedef {{ title?: unknown, description?: unknown, startDate?: unknown, endDate?: unknown,
  * status?: unknown, progress?: unknown, lane?: unknown, dep?: unknown, doneWhen?: unknown,
  * landing?: unknown, estimate?: unknown, category?: unknown, inspiration?: unknown, links?: unknown,
- * tags?: unknown, plan?: PlanDraftInput }} DecomposeChildInput */
+ * tags?: unknown, blockedReason?: unknown, plan?: PlanDraftInput }} DecomposeChildInput */
 /** @typedef {{ parentId: string | null, title: string, description: string, status: TaskStatus,
  * progress: number, startDate: string, endDate: string, sortOrder: number, kind: TaskKind, ref: string,
  * state: string, lane: string, dep: string, doneWhen: string, landing: string, estimate: string,
  * category: string, inspiration: string, links: TaskLink[], tags: string[], source: string,
- * operatorId: string, completedById: string, report: string }} TaskInsert */
+ * operatorId: string, completedById: string, report: string, blockedReason: string }} TaskInsert */
 /** Task fields accepted by create(). @typedef {{ title?: unknown, description?: unknown,
  * parentId?: unknown, status?: unknown, progress?: unknown, startDate?: unknown, endDate?: unknown,
  * kind?: unknown, ref?: unknown, lane?: unknown, dep?: unknown, doneWhen?: unknown, landing?: unknown,
  * estimate?: unknown, category?: unknown, inspiration?: unknown, links?: unknown, tags?: unknown,
- * operatorId?: unknown, completedById?: unknown, report?: unknown }} TaskInput */
+ * operatorId?: unknown, completedById?: unknown, report?: unknown, blockedReason?: unknown }} TaskInput */
 /** Task fields accepted by update(); kind and ref are ignored. @typedef {{ title?: unknown,
  * description?: unknown, parentId?: unknown, status?: unknown, progress?: unknown, startDate?: unknown,
  * endDate?: unknown, lane?: unknown, dep?: unknown, doneWhen?: unknown, landing?: unknown,
  * estimate?: unknown, category?: unknown, inspiration?: unknown, links?: unknown, tags?: unknown,
- * operatorId?: unknown, completedById?: unknown, report?: unknown }} TaskPatch */
+ * operatorId?: unknown, completedById?: unknown, report?: unknown, blockedReason?: unknown }} TaskPatch */
 /** One child task accepted by split(). @typedef {{ title: unknown, description?: unknown,
  * status?: unknown, progress?: unknown, startDate?: unknown, endDate?: unknown, lane?: unknown,
  * dep?: unknown, doneWhen?: unknown, landing?: unknown, estimate?: unknown, category?: unknown,
- * inspiration?: unknown, links?: unknown, tags?: unknown }} SplitChild */
+ * inspiration?: unknown, links?: unknown, tags?: unknown, blockedReason?: unknown }} SplitChild */
 
 /** @param {unknown} value @param {string} field @returns {string} */
 export function assertDate(value, field) {
@@ -123,6 +124,34 @@ export function normalizeProgress(value) {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new GanttError('progress must be a number from 0 to 100')
   return Math.max(0, Math.min(100, Math.round(value)))
 }
+/** The free-form reason a blocked task is stuck on: trimmed, at most 500
+ * characters. Omitted values normalize to the empty string.
+ * @param {unknown} value @returns {string} */
+export function normalizeBlockedReason(value) {
+  if (value === undefined || value === null) return ''
+  if (typeof value !== 'string') throw new GanttError('blockedReason must be a string')
+  const reason = value.trim()
+  if ([...reason].length > MAX_BLOCKED_REASON) throw new GanttError(`blockedReason must be at most ${MAX_BLOCKED_REASON} characters`)
+  return reason
+}
+/**
+ * Resolve the stored blocked reason for one write. A write that leaves the task
+ * blocked keeps the previous reason when it omits one (so editing a legacy
+ * blocked row works) and requires a reason when the task becomes blocked;
+ * leaving the blocked state clears the reason, which described that block only.
+ * @param {TaskStatus} status the resulting status
+ * @param {unknown} value the value the write supplied
+ * @param {TaskStatus} [previousStatus] the task's status before the write
+ * @param {string} [previousReason] the task's stored reason before the write
+ * @returns {string}
+ */
+export function resolveBlockedReason(status, value, previousStatus = 'todo', previousReason = '') {
+  if (status !== 'blocked') return ''
+  const supplied = normalizeBlockedReason(value)
+  if (supplied !== '') return supplied
+  if (previousStatus === 'blocked') return previousReason
+  throw new GanttError('a blocked task needs a blockedReason: what is it stuck on?')
+}
 /** Validate a row page size; omitted means the documented default.
  * @param {unknown} value
  * @returns {number}
@@ -141,14 +170,15 @@ export function normalizeParent(value) {
 }
 /** @param {TaskStatus} status @param {number} [current] @returns {number} */
 export function defaultProgress(status, current = 0) {
-  if (status === 'done') return 100
+  if (status === 'done' || status === 'waiting') return 100
   if (status === 'todo') return 0
   if (status === 'blocked' || status === 'cancelled') return current
   return current > 0 && current < 100 ? current : 50
 }
 /** @param {number} progress @param {TaskStatus} current @returns {TaskStatus} */
 export function statusFromProgress(progress, current) {
-  if (progress >= 100) return 'done'
+  if (progress >= 100) return current === 'waiting' ? 'waiting' : 'done'
+  if (current === 'waiting') return 'in_progress'
   if (progress <= 0) return 'todo'
   return current === 'blocked' ? 'blocked' : 'in_progress'
 }

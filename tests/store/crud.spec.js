@@ -60,7 +60,7 @@ describe('create defaults and explicit fields', () => {
     expect(done.progress).toBe(100)
     const todo = store.create({ title: 'Todo', parentId: parent.id, status: 'todo' })
     expect(todo.progress).toBe(0)
-    const blocked = store.create({ title: 'Blocked', parentId: parent.id, status: 'blocked' })
+    const blocked = store.create({ title: 'Blocked', parentId: parent.id, status: 'blocked', blockedReason: 'waiting on x' })
     expect(blocked.progress).toBe(0)
     const explicit = store.create({ title: 'Explicit', parentId: parent.id, status: 'in_progress', progress: 33 })
     expect(explicit.progress).toBe(33)
@@ -101,7 +101,7 @@ describe('create validation', () => {
   it('rejects an unknown status', () => {
     expectGanttError(
       () => store.create({ title: 'T', status: 'pending' }),
-      'status must be one of todo, in_progress, blocked, done, cancelled',
+      'status must be one of todo, in_progress, waiting, blocked, done, cancelled',
     )
   })
 
@@ -164,14 +164,14 @@ describe('update', () => {
     expect(store.update(task.id, { status: 'done' }).progress).toBe(100)
     expect(store.update(task.id, { status: 'todo' }).progress).toBe(0)
     expect(store.update(task.id, { status: 'in_progress' }).progress).toBe(50)
-    expect(store.update(task.id, { status: 'blocked' }).progress).toBe(50)
-    expect(store.create({ title: 'Blocked from zero', status: 'blocked' }).progress).toBe(0)
+    expect(store.update(task.id, { status: 'blocked', blockedReason: 'waiting on x' }).progress).toBe(50)
+    expect(store.create({ title: 'Blocked from zero', status: 'blocked', blockedReason: 'waiting on x' }).progress).toBe(0)
   })
 
   it('keeps the current progress for a blocked status and a partial in_progress value', () => {
     const task = store.create({ title: 'Task', status: 'in_progress', progress: 60 })
-    expect(store.update(task.id, { status: 'blocked' }).progress).toBe(60)
-    const blocked = store.create({ title: 'Blocked', status: 'blocked' })
+    expect(store.update(task.id, { status: 'blocked', blockedReason: 'waiting on x' }).progress).toBe(60)
+    const blocked = store.create({ title: 'Blocked', status: 'blocked', blockedReason: 'waiting on x' })
     expect(store.update(blocked.id, { status: 'in_progress' }).progress).toBe(50)
     const partial = store.create({ title: 'Partial', progress: 60 })
     expect(store.update(partial.id, { status: 'in_progress' }).progress).toBe(60)
@@ -186,21 +186,21 @@ describe('update', () => {
     expect(store.update(task.id, { progress: 100 }).status).toBe('done')
     expect(store.update(task.id, { progress: 0 }).status).toBe('todo')
     expect(store.update(task.id, { progress: 40 }).status).toBe('in_progress')
-    const blocked = store.create({ title: 'Blocked', status: 'blocked' })
+    const blocked = store.create({ title: 'Blocked', status: 'blocked', blockedReason: 'waiting on x' })
     expect(store.update(blocked.id, { progress: 40 }).status).toBe('blocked')
     expect(store.update(blocked.id, { progress: 100 }).status).toBe('done')
   })
 
   it('applies status and progress together when both are supplied', () => {
     const task = store.create({ title: 'Task' })
-    const updated = store.update(task.id, { status: 'blocked', progress: 25 })
+    const updated = store.update(task.id, { status: 'blocked', progress: 25, blockedReason: 'waiting on x' })
     expect(updated.status).toBe('blocked')
     expect(updated.progress).toBe(25)
   })
 
   it('rejects an unknown status or invalid progress', () => {
     const task = store.create({ title: 'Task' })
-    expectGanttError(() => store.update(task.id, { status: 'nope' }), 'status must be one of todo, in_progress, blocked, done, cancelled')
+    expectGanttError(() => store.update(task.id, { status: 'nope' }), 'status must be one of todo, in_progress, waiting, blocked, done, cancelled')
     expectGanttError(() => store.update(task.id, { progress: 'x' }), 'progress must be a number from 0 to 100')
   })
 
@@ -312,10 +312,10 @@ describe('setStatus', () => {
 
   it('accepts an explicit progress and validates the status', () => {
     const task = store.create({ title: 'Task' })
-    const updated = store.setStatus(task.id, 'blocked', 42)
+    const updated = store.setStatus(task.id, 'blocked', 42, 'waiting on x')
     expect(updated.status).toBe('blocked')
     expect(updated.progress).toBe(42)
-    expectGanttError(() => store.setStatus(task.id, 'later'), 'status must be one of todo, in_progress, blocked, done, cancelled')
+    expectGanttError(() => store.setStatus(task.id, 'later'), 'status must be one of todo, in_progress, waiting, blocked, done, cancelled')
     expectGanttError(() => store.setStatus('ghost', 'done'), 'task ghost was not found', 404)
   })
 })

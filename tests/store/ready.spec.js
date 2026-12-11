@@ -20,7 +20,7 @@ function makeTree() {
   store.create({ title: 'Done leaf', parentId: first.id, kind: 'node', ref: 'node:1.1', status: 'done' })
   store.create({ title: 'Ready leaf', parentId: first.id, kind: 'node', ref: 'node:1.2', dep: '1.1', tags: ['ops'] })
   store.create({ title: 'Missing dep', parentId: first.id, kind: 'node', ref: 'node:1.3', dep: '9.9', tags: ['ops', 'db'] })
-  store.create({ title: 'Blocked leaf', parentId: first.id, kind: 'node', ref: 'node:1.4', status: 'blocked' })
+  store.create({ title: 'Blocked leaf', parentId: first.id, kind: 'node', ref: 'node:1.4', status: 'blocked', blockedReason: 'waiting on x' })
   store.create({ title: 'Running leaf', parentId: first.id, kind: 'node', ref: 'node:1.5', status: 'in_progress' })
   const second = store.create({ title: '元能力', kind: 'track', ref: 'track:2' })
   store.create({ title: 'Second leaf', parentId: second.id, kind: 'node', ref: 'node:2.1', tags: ['db'] })

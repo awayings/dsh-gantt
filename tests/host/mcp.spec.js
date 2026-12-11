@@ -542,15 +542,12 @@ describe('write tools', () => {
     const derived = store.create({ title: 'Derived case' })
     armDispatchNotice(store, derived.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: derived.id, progress: 100, agentName: agent.name }))
-    const blocked = store.create({ title: 'Blocked case' })
-    armDispatchNotice(store, blocked.id, 'session-dispatch')
-    toolJson(call('update_task', { taskId: blocked.id, status: 'blocked', summary: 'needs a decision', agentName: agent.name }))
     const cancelled = store.create({ title: 'Cancelled case' })
     armDispatchNotice(store, cancelled.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: cancelled.id, status: 'cancelled', agentName: agent.name }))
     const pending = pendingDispatchNotices(store)
     expect(pending.map(notice => [notice.taskId, notice.status])).toEqual([
-      [done.id, 'done'], [derived.id, 'done'], [blocked.id, 'blocked'], [cancelled.id, 'cancelled'],
+      [done.id, 'done'], [derived.id, 'done'], [cancelled.id, 'cancelled'],
     ])
     expect(pending.every(notice => notice.agentName === 'remote' && notice.sessionId === 'session-dispatch')).toBe(true)
   })

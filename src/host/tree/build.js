@@ -36,6 +36,7 @@ import { todayIso } from '../clock.js'
  * @property {string} operatorId
  * @property {string} completedById
  * @property {string} report
+ * @property {string} blockedReason
  * @property {string | null} workSessionId
  */
 
@@ -44,7 +45,20 @@ import { todayIso } from '../clock.js'
  * The number is the task's permanent slot under its parent (`sortOrder + 1`),
  * not its position among the current siblings: deleting a sibling leaves the
  * other numbers untouched.
- * @typedef {TreeTask & { number: string, hasChildren: boolean, children: TreeTaskNode[] }} TreeTaskNode
+ * @typedef {TreeTask & { number: string, hasChildren: boolean, children: TreeTaskNode[],
+ *   blockedBy: BlockedBy | null }} TreeTaskNode
+ */
+
+/**
+ * The task a blocked node is actually stuck on: the nearest blocking task in
+ * document order. A blocked leaf points at itself; a parent whose derived
+ * status is blocked carries its blocked child's `blockedBy`, so a rolled-up
+ * branch names the leaf that has to move. Derived at read time, never stored.
+ * @typedef {object} BlockedBy
+ * @property {string} id
+ * @property {string} number
+ * @property {string} title
+ * @property {string} reason
  */
 
 /**
@@ -53,12 +67,16 @@ import { todayIso } from '../clock.js'
  * The rule follows the tracker's own renderer for parents that carry a raw
  * tracker state, in this order: every child done → done; the parent's own state
  * is 进行 → in_progress; any child blocked → blocked; any child in_progress or
- * done → in_progress; otherwise todo. Manual parents (state === '') keep the
+ * done → in_progress; every unfinished active child waiting (and at least one
+ * waiting) → waiting; otherwise todo. Manual parents (state === '') keep the
  * child-only rule: every child done → done, any blocked child → blocked, any
- * in_progress child or positive rolled-up progress → in_progress, else todo.
- * Cancelled children are dropped before the rule: they neither hold a parent
- * open nor count towards its progress, and a parent whose children are all
- * cancelled is itself cancelled. `progress` is the mean of the active children.
+ * in_progress child → in_progress, every unfinished active child waiting →
+ * waiting, positive rolled-up progress → in_progress, else todo. Waiting wins
+ * over the progress rule so a branch whose remaining work waits for
+ * verification reads waiting instead of in_progress. Cancelled children are
+ * dropped before the rule: they neither hold a parent open nor count towards
+ * its progress, and a parent whose children are all cancelled is itself
+ * cancelled. `progress` is the mean of the active children.
  * @param {{ status: TaskStatus }[]} children
  * @param {number} progress
  * @param {string} [state] the parent's own normalized tracker state ('' for manual)
@@ -68,14 +86,20 @@ export function deriveSummaryStatus(children, progress, state = '') {
   const active = children.filter(child => child.status !== 'cancelled')
   if (children.length > 0 && active.length === 0) return 'cancelled'
   if (children.length > 0 && active.every(child => child.status === 'done')) return 'done'
+  const allWaiting = active.length > 0
+    && active.some(child => child.status === 'waiting')
+    && active.every(child => child.status === 'done' || child.status === 'waiting')
   if (state !== '') {
     if (state === '进行') return 'in_progress'
     if (active.some(child => child.status === 'blocked')) return 'blocked'
     if (active.some(child => child.status === 'in_progress' || child.status === 'done')) return 'in_progress'
+    if (allWaiting) return 'waiting'
     return 'todo'
   }
   if (active.some(child => child.status === 'blocked')) return 'blocked'
-  if (active.some(child => child.status === 'in_progress') || progress > 0) return 'in_progress'
+  if (active.some(child => child.status === 'in_progress')) return 'in_progress'
+  if (allWaiting) return 'waiting'
+  if (progress > 0) return 'in_progress'
   return 'todo'
 }
 
@@ -133,12 +157,33 @@ export function buildTree(rows) {
     const number = prefix ? `${prefix}.${slot}` : String(slot)
     const children = build(row.id, number)
     /** @type {TreeTaskNode} */
-    const node = { ...row, number, hasChildren: children.length > 0, children }
+    const node = { ...row, number, hasChildren: children.length > 0, children, blockedBy: null }
     if (children.length > 0) rollupNode(node)
+    node.blockedBy = blockedByOf(node)
     return node
   })
 
   return build(null, '')
+}
+
+/**
+ * The blocking task of one rolled-up node. A blocked leaf points at itself; a
+ * parent whose derived status is blocked takes the first blocked child's
+ * `blockedBy`, because that child already resolved the blocking leaf. Any other
+ * status carries none.
+ * @param {TreeTaskNode} node
+ * @returns {BlockedBy | null}
+ */
+function blockedByOf(node) {
+  if (node.status !== 'blocked') return null
+  if (node.children.length === 0) {
+    return { id: node.id, number: node.number, title: node.title, reason: node.blockedReason }
+  }
+  // A blocked parent always has a blocked child (deriveSummaryStatus), and that
+  // child already resolved the blocking leaf, so the first one carries the
+  // answer without a defensive branch.
+  const blockedChild = /** @type {TreeTaskNode} */ (node.children.find(child => child.blockedBy !== null))
+  return blockedChild.blockedBy
 }
 
 /**
@@ -160,6 +205,7 @@ export function flattenTree(nodes, output = []) {
  * @property {number} total
  * @property {number} done
  * @property {number} inProgress
+ * @property {number} waiting
  * @property {number} blocked
  * @property {number} cancelled
  * @property {number} overdue
@@ -176,6 +222,7 @@ export function summarize(nodes) {
   const today = todayIso()
   let done = 0
   let inProgress = 0
+  let waiting = 0
   let blocked = 0
   let cancelled = 0
   let overdue = 0
@@ -184,8 +231,11 @@ export function summarize(nodes) {
     else if (task.status === 'cancelled') cancelled += 1
     else {
       if (task.status === 'in_progress') inProgress += 1
+      if (task.status === 'waiting') waiting += 1
       if (task.status === 'blocked') blocked += 1
-      if (task.endDate < today) overdue += 1
+      // Waiting work is not overdue: it is done and only awaiting verification or
+      // a scheduled moment, so chasing it as late would be wrong.
+      if (task.status !== 'waiting' && task.endDate < today) overdue += 1
     }
   }
   const active = flat.length - cancelled
@@ -193,6 +243,7 @@ export function summarize(nodes) {
     total: flat.length,
     done,
     inProgress,
+    waiting,
     blocked,
     cancelled,
     overdue,

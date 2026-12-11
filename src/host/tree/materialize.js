@@ -44,6 +44,7 @@ import { compareDotIds } from './refs.js'
  * @property {TaskLink[]} links
  * @property {string | null} parentId
  * @property {string} source
+ * @property {string} blockedReason
  */
 
 /**
@@ -65,6 +66,7 @@ import { compareDotIds } from './refs.js'
  * @property {string} inspiration
  * @property {TaskLink[]} links
  * @property {string} source
+ * @property {string} blockedReason
  * @property {string | null} parentRef
  * @property {number} sortOrder
  * @property {string} startDate
@@ -89,6 +91,7 @@ const NEW_GROUP_PREFIX = 'ref\u0000'
 
 const DONE_STATES = ['已过', '已完成', '完成', '撤销']
 const PROGRESS_STATES = ['进行', '进行中', '在做']
+const WAITING_STATES = ['等验证', '待验证']
 const BLOCKED_STATES = ['卡住']
 const TODO_STATES = ['未开始', '已立项', '待定', '没开始', '未知']
 
@@ -96,6 +99,7 @@ const TODO_STATES = ['未开始', '已立项', '待定', '没开始', '未知']
 const STATE_ALIASES = new Map()
 for (const state of DONE_STATES) STATE_ALIASES.set(state, '已过')
 for (const state of PROGRESS_STATES) STATE_ALIASES.set(state, '进行')
+for (const state of WAITING_STATES) STATE_ALIASES.set(state, '等验证')
 for (const state of BLOCKED_STATES) STATE_ALIASES.set(state, '卡住')
 for (const state of TODO_STATES) STATE_ALIASES.set(state, '未开始')
 STATE_ALIASES.set('撤销', '撤销')
@@ -120,6 +124,7 @@ export function statusForState(raw) {
   const state = normalizeTrackerState(raw)
   if (state === '已过' || state === '撤销') return 'done'
   if (state === '进行') return 'in_progress'
+  if (state === '等验证') return 'waiting'
   if (state === '卡住') return 'blocked'
   return 'todo'
 }
@@ -130,7 +135,7 @@ export function statusForState(raw) {
  * @returns {number}
  */
 export function progressForStatus(status) {
-  if (status === 'done') return 100
+  if (status === 'done' || status === 'waiting') return 100
   if (status === 'in_progress') return 50
   return 0
 }
@@ -211,6 +216,7 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
       inspiration: '',
       links: [],
       source: 'tracker',
+      blockedReason: '',
       parentRef: parentRefFor(node.id, nodeIds, trackIds),
       startDate,
       endDate,
@@ -245,6 +251,7 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
       inspiration: '',
       links: [],
       source: 'tracker',
+      blockedReason: '',
       parentRef: null,
       startDate,
       endDate,
@@ -305,6 +312,7 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
       status: stateChanged ? draft.status : previous.status,
       progress: stateChanged ? draft.progress : previous.progress,
       links: previous.links,
+      blockedReason: previous.blockedReason,
     })
   }
 

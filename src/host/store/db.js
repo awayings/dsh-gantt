@@ -8,10 +8,10 @@ import { DatabaseSync } from 'node:sqlite'
 /** @typedef {import('../tree.js').SnapshotNode} SnapshotNode */
 /** @typedef {import('../tree.js').SnapshotTrack} SnapshotTrack */
 
-export const SCHEMA_VERSION = 12
+export const SCHEMA_VERSION = 13
 
-/** Columns added by schema v3, v4, v8, and v9; the migration appends whichever is missing. @type {Record<string, string>} */
-const TASK_EXTRA_COLUMNS = { kind: "TEXT NOT NULL DEFAULT 'task'", ref: "TEXT NOT NULL DEFAULT ''", state: "TEXT NOT NULL DEFAULT ''", lane: "TEXT NOT NULL DEFAULT ''", dep: "TEXT NOT NULL DEFAULT ''", done_when: "TEXT NOT NULL DEFAULT ''", landing: "TEXT NOT NULL DEFAULT ''", estimate: "TEXT NOT NULL DEFAULT ''", category: "TEXT NOT NULL DEFAULT ''", inspiration: "TEXT NOT NULL DEFAULT ''", links: "TEXT NOT NULL DEFAULT '[]'", tags: "TEXT NOT NULL DEFAULT '[]'", source: "TEXT NOT NULL DEFAULT 'manual'", operator_id: "TEXT NOT NULL DEFAULT ''", completed_by_id: "TEXT NOT NULL DEFAULT ''", report: "TEXT NOT NULL DEFAULT ''" }
+/** Columns added by schema v3, v4, v8, v9, and v13; the migration appends whichever is missing. @type {Record<string, string>} */
+const TASK_EXTRA_COLUMNS = { kind: "TEXT NOT NULL DEFAULT 'task'", ref: "TEXT NOT NULL DEFAULT ''", state: "TEXT NOT NULL DEFAULT ''", lane: "TEXT NOT NULL DEFAULT ''", dep: "TEXT NOT NULL DEFAULT ''", done_when: "TEXT NOT NULL DEFAULT ''", landing: "TEXT NOT NULL DEFAULT ''", estimate: "TEXT NOT NULL DEFAULT ''", category: "TEXT NOT NULL DEFAULT ''", inspiration: "TEXT NOT NULL DEFAULT ''", links: "TEXT NOT NULL DEFAULT '[]'", tags: "TEXT NOT NULL DEFAULT '[]'", source: "TEXT NOT NULL DEFAULT 'manual'", operator_id: "TEXT NOT NULL DEFAULT ''", completed_by_id: "TEXT NOT NULL DEFAULT ''", report: "TEXT NOT NULL DEFAULT ''", blocked_reason: "TEXT NOT NULL DEFAULT ''" }
 
 const CREATE_SCHEMA = `
   CREATE TABLE IF NOT EXISTS tasks (
@@ -19,7 +19,7 @@ const CREATE_SCHEMA = `
     parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'blocked', 'done', 'cancelled')),
+    status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled')),
     progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
     start_date TEXT NOT NULL,
     end_date TEXT NOT NULL,
@@ -41,7 +41,8 @@ const CREATE_SCHEMA = `
     source TEXT NOT NULL DEFAULT 'manual',
     operator_id TEXT NOT NULL DEFAULT '',
     completed_by_id TEXT NOT NULL DEFAULT '',
-    report TEXT NOT NULL DEFAULT ''
+    report TEXT NOT NULL DEFAULT '',
+    blocked_reason TEXT NOT NULL DEFAULT ''
   );
   CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id, sort_order, created_at);
   CREATE TABLE IF NOT EXISTS tracks (id TEXT PRIMARY KEY, name TEXT NOT NULL, lane TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT '', blocker TEXT NOT NULL DEFAULT '', sort_order INTEGER NOT NULL DEFAULT 0);
@@ -99,7 +100,7 @@ const CREATE_SCHEMA = `
     id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
     session_id TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT '' CHECK (status IN ('', 'todo', 'in_progress', 'blocked', 'done', 'cancelled')),
+    status TEXT NOT NULL DEFAULT '' CHECK (status IN ('', 'todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled')),
     agent_name TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     completed_at TEXT,
@@ -306,19 +307,20 @@ export function migrateDatabase(db, transaction, syncTrackerTree) {
             source TEXT NOT NULL DEFAULT 'manual',
             operator_id TEXT NOT NULL DEFAULT '',
             completed_by_id TEXT NOT NULL DEFAULT '',
-            report TEXT NOT NULL DEFAULT ''
+            report TEXT NOT NULL DEFAULT '',
+            blocked_reason TEXT NOT NULL DEFAULT ''
           );
           INSERT INTO tasks_v7 (
             id, parent_id, title, description, status, progress, start_date, end_date,
             sort_order, created_at, updated_at, kind, ref, state, lane, dep, done_when,
             landing, estimate, category, inspiration, links, tags, source, operator_id,
-            completed_by_id, report
+            completed_by_id, report, blocked_reason
           )
             SELECT
             id, parent_id, title, description, status, progress, start_date, end_date,
             sort_order, created_at, updated_at, kind, ref, state, lane, dep, done_when,
             landing, estimate, category, inspiration, links, tags, source, operator_id,
-            completed_by_id, report
+            completed_by_id, report, blocked_reason
             FROM tasks;
           DROP TABLE tasks;
           ALTER TABLE tasks_v7 RENAME TO tasks;
@@ -350,6 +352,78 @@ export function migrateDatabase(db, transaction, syncTrackerTree) {
             || left.id.localeCompare(right.id))
           group.forEach((row, index) => update.run(index, row.id))
         }
+      }
+      // SQLite cannot widen a CHECK constraint in place: rebuild `tasks` with the
+      // `waiting` status (and its blocked_reason column) and rebuild
+      // dispatch_notices the same way, preserving every row and every id that
+      // focus/task_events/work_sessions reference.
+      if (version < 13) {
+        db.exec(`
+          DROP TABLE IF EXISTS tasks_v13;
+          CREATE TABLE tasks_v13 (
+            id TEXT PRIMARY KEY,
+            parent_id TEXT REFERENCES tasks_v13(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled')),
+            progress INTEGER NOT NULL DEFAULT 0 CHECK (progress BETWEEN 0 AND 100),
+            start_date TEXT NOT NULL,
+            end_date TEXT NOT NULL,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'task',
+            ref TEXT NOT NULL DEFAULT '',
+            state TEXT NOT NULL DEFAULT '',
+            lane TEXT NOT NULL DEFAULT '',
+            dep TEXT NOT NULL DEFAULT '',
+            done_when TEXT NOT NULL DEFAULT '',
+            landing TEXT NOT NULL DEFAULT '',
+            estimate TEXT NOT NULL DEFAULT '',
+            category TEXT NOT NULL DEFAULT '',
+            inspiration TEXT NOT NULL DEFAULT '',
+            links TEXT NOT NULL DEFAULT '[]',
+            tags TEXT NOT NULL DEFAULT '[]',
+            source TEXT NOT NULL DEFAULT 'manual',
+            operator_id TEXT NOT NULL DEFAULT '',
+            completed_by_id TEXT NOT NULL DEFAULT '',
+            report TEXT NOT NULL DEFAULT '',
+            blocked_reason TEXT NOT NULL DEFAULT ''
+          );
+          INSERT INTO tasks_v13 (
+            id, parent_id, title, description, status, progress, start_date, end_date,
+            sort_order, created_at, updated_at, kind, ref, state, lane, dep, done_when,
+            landing, estimate, category, inspiration, links, tags, source, operator_id,
+            completed_by_id, report, blocked_reason
+          )
+            SELECT
+            id, parent_id, title, description, status, progress, start_date, end_date,
+            sort_order, created_at, updated_at, kind, ref, state, lane, dep, done_when,
+            landing, estimate, category, inspiration, links, tags, source, operator_id,
+            completed_by_id, report, blocked_reason
+            FROM tasks;
+          DROP TABLE tasks;
+          ALTER TABLE tasks_v13 RENAME TO tasks;
+          CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id, sort_order, created_at);
+          CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_ref ON tasks(kind, ref) WHERE ref <> '';
+          DROP TABLE IF EXISTS dispatch_notices_v13;
+          CREATE TABLE dispatch_notices_v13 (
+            id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT '' CHECK (status IN ('', 'todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled')),
+            agent_name TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            completed_at TEXT,
+            delivered_at TEXT,
+            outcome TEXT NOT NULL DEFAULT '' CHECK (outcome IN ('', 'steered', 'expired'))
+          );
+          INSERT INTO dispatch_notices_v13 (id, task_id, session_id, status, agent_name, created_at, completed_at, delivered_at, outcome)
+            SELECT id, task_id, session_id, status, agent_name, created_at, completed_at, delivered_at, outcome FROM dispatch_notices;
+          DROP TABLE dispatch_notices;
+          ALTER TABLE dispatch_notices_v13 RENAME TO dispatch_notices;
+          CREATE INDEX IF NOT EXISTS idx_dispatch_notices_pending ON dispatch_notices(delivered_at, created_at);
+        `)
       }
       if (version < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })

@@ -157,7 +157,7 @@ describe('POST /api/gantt/task/status', () => {
     expect(done.status).toBe(200)
     expect(done.payload.task.status).toBe('done')
     expect(done.payload.task.progress).toBe(100)
-    const blocked = await invoke(routes, ROUTES.status, { id: task.id, status: 'blocked', progress: 30 })
+    const blocked = await invoke(routes, ROUTES.status, { id: task.id, status: 'blocked', progress: 30, blockedReason: 'waiting on ops' })
     expect(blocked.payload.task.status).toBe('blocked')
     expect(blocked.payload.task.progress).toBe(30)
     const cancelled = await invoke(routes, ROUTES.status, { id: task.id, status: 'cancelled' })

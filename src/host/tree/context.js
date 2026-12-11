@@ -1,5 +1,7 @@
 // The stable markdown context document: the tree, one day plan, and integrity notes.
 
+import { blockedByText } from './blocked-by.js'
+
 /** @typedef {import('./build.js').TreeTaskNode} TreeTaskNode */
 /** Default `GET /context` character budget. */
 const DEFAULT_CONTEXT_LIMIT = 12_000
@@ -83,6 +85,8 @@ function trackHeadingMeta(track) {
 function nodeLine(node) {
   const state = node.state === '' ? '' : ` ${node.state}`
   const parts = [`${displayNumber(node)} ${node.title} [${node.status}${state}] ${node.startDate}→${node.endDate}`]
+  const blocked = blockedByText(node)
+  if (blocked !== '') parts.push(blocked)
   if (node.landing !== '') parts.push(`落点 ${node.landing}`)
   if (node.doneWhen !== '') parts.push(`完成标准 ${node.doneWhen}`)
   if (node.dep !== '') parts.push(`依赖 ${node.dep}`)

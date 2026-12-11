@@ -112,6 +112,7 @@ describe('meta and snapshot', () => {
         total: 0,
         done: 0,
         inProgress: 0,
+        waiting: 0,
         blocked: 0,
         cancelled: 0,
         overdue: 0,
@@ -179,6 +180,7 @@ describe('row access', () => {
       operatorId: '',
       completedById: '',
       report: '',
+      blockedReason: '',
       workSessionId: null,
     })
     expect(store.getRow('child').parentId).toBe('root')

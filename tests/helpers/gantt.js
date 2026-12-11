@@ -56,6 +56,7 @@ export function makeRow(overrides = {}) {
     operatorId: '',
     completedById: '',
     report: '',
+    blockedReason: '',
     workSessionId: null,
     ...overrides,
   }

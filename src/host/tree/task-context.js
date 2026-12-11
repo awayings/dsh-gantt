@@ -1,6 +1,7 @@
 // Stable markdown task context for an external agent: the task's fields, its
 // ancestor chain, the detail block, the completion report, and the trajectory.
 
+import { blockedByText } from './blocked-by.js'
 import { KIND_LABELS, STATUS_LABELS, renderFocusChain, renderFocusDetail, renderTrajectory } from './chain.js'
 
 /** @typedef {import('./build.js').TreeTaskNode} TreeTaskNode */
@@ -28,6 +29,8 @@ function fieldLines(task, agentNames = new Map()) {
     `- 状态：${STATUS_LABELS[task.status] ?? task.status}（${task.status}）`,
     `- 进度：${task.progress}%`,
   ]
+  const blocked = blockedByText(task)
+  if (blocked !== '') lines.push(`- ${blocked}`)
   if (task.operatorId !== '') lines.push(`- 操作人：${agentNames.get(task.operatorId) ?? task.operatorId}`)
   if (task.completedById !== '') lines.push(`- 完成人：${agentNames.get(task.completedById) ?? task.completedById}`)
   if (task.description !== '') lines.push(`- 描述：${oneLine(task.description)}`)

@@ -15,7 +15,7 @@ import { treeOverview } from './overview.js'
 import { PLAN_SLOTS, clockValue, getPlanBlock, normalizePlanDraft, readDayPlan, replacePlan, setBlockStatus, upsertPlanBlocks, writeTaskBlock } from './plan.js'
 import { startScheduler } from './scheduler.js'
 import { searchTasks } from './search.js'
-import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MATERIALIZED, UPDATE_TASK, EVENT_ACTIONS, EVENT_SELECT, INSERT_EVENT, assertDate, assertRange, defaultProgress, normalizeAgentRef, normalizeDescription, normalizeExtras, normalizeKind, normalizeLimit, normalizeParent, normalizeProgress, normalizeRef, normalizeReport, normalizeStatus, normalizeTags, normalizeTitle, oneOf, parseTagsJson, statusFromProgress, textField, textValue } from './tasks.js'
+import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MATERIALIZED, UPDATE_TASK, EVENT_ACTIONS, EVENT_SELECT, INSERT_EVENT, assertDate, assertRange, defaultProgress, normalizeAgentRef, normalizeDescription, normalizeExtras, normalizeKind, normalizeLimit, normalizeParent, normalizeProgress, normalizeRef, normalizeReport, normalizeStatus, normalizeTags, normalizeTitle, oneOf, parseTagsJson, resolveBlockedReason, statusFromProgress, textField, textValue } from './tasks.js'
 
 /** @typedef {import('./agents.js').AgentFilter} AgentFilter */
 /** @typedef {import('./agents.js').AgentInput} AgentInput */
@@ -49,7 +49,8 @@ import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MAT
 /** @typedef {import('./tasks.js').TaskInsert} TaskInsert */
 /** @typedef {import('./tasks.js').TaskPatch} TaskPatch */
 /** @typedef {{ status: TaskStatus, progress: number, start_date: string, end_date: string }} ChildSummaryRow */
-/** @typedef {{ total: number, done: number, inProgress: number, blocked: number, overdue: number, progress: number }} TaskStats */
+/** @typedef {{ total: number, done: number, inProgress: number, waiting: number,
+ * blocked: number, overdue: number, progress: number }} TaskStats */
 /** @typedef {{ today: string, statuses: TaskStatus[], tasks: TaskNode[], stats: TaskStats,
  * brief: Brief, dailyBrief: DailyReport }} GanttSnapshot */
 /** @typedef {{ dbPath: string, statuses: TaskStatus[], schemaVersion: number, taskCount: number,
@@ -64,7 +65,7 @@ import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MAT
 /** One external completion report: the task, the reporting agent, and the write-back.
  * `session` is the worker's own context key, recorded on the complete event.
  * @typedef {{ taskId?: unknown, agentId?: unknown, session?: unknown, status?: unknown,
- * progress?: unknown, report?: unknown }} ReportCompletionInput */
+ * progress?: unknown, report?: unknown, blockedReason?: unknown }} ReportCompletionInput */
 /** The ready-list query: which vocabulary, which manual-tag filter, and how many rows.
  * @typedef {{ tag?: unknown, limit?: unknown, tags?: unknown, mode?: unknown }} ReadyTasksInput */
 /** A compact task row returned by the ready list. @typedef {{ id: string, number: string,
@@ -273,7 +274,7 @@ export class GanttStore {
       fields.startDate, fields.endDate, fields.sortOrder, fields.kind, fields.ref, fields.state,
       fields.lane, fields.dep, fields.doneWhen, fields.landing, fields.estimate, fields.category,
       fields.inspiration, JSON.stringify(fields.links), JSON.stringify(fields.tags), fields.source,
-      fields.operatorId, fields.completedById, fields.report, now, now,
+      fields.operatorId, fields.completedById, fields.report, fields.blockedReason, now, now,
     )
     return id
   }
@@ -313,7 +314,8 @@ export class GanttStore {
    * @returns {{ title: string, description: string, status: TaskStatus,
    * progress: number, startDate: string, endDate: string, lane: string, dep: string, doneWhen: string,
    * landing: string, estimate: string, category: string, inspiration: string, links: TaskLink[],
-   * tags: string[], operatorId: string, completedById: string, report: string }} */
+   * tags: string[], operatorId: string, completedById: string, report: string,
+   * blockedReason: string }} */
   normalizeCreateFields(input, parentStartDate = null) {
     const title = normalizeTitle(input.title)
     const description = normalizeDescription(input.description)
@@ -336,6 +338,7 @@ export class GanttStore {
       operatorId: normalizeAgentRef(input.operatorId, 'operatorId'),
       completedById: normalizeAgentRef(input.completedById, 'completedById'),
       report: normalizeReport(input.report),
+      blockedReason: resolveBlockedReason(status, input.blockedReason),
     }
   }
 
@@ -402,6 +405,7 @@ export class GanttStore {
     if (patch.progress !== undefined && patch.status === undefined) status = statusFromProgress(progress, row.status)
     next.status = status
     next.progress = progress
+    next.blockedReason = resolveBlockedReason(status, patch.blockedReason, row.status, row.blockedReason)
     if (parentChanged) next.sortOrder = this.nextSortOrder(next.parentId)
     const now = new Date().toISOString()
     this.transaction(() => {
@@ -409,7 +413,7 @@ export class GanttStore {
         next.parentId, next.title, next.description, next.status, next.progress, next.startDate, next.endDate,
         next.sortOrder, next.kind, next.ref, next.state, next.lane, next.dep, next.doneWhen, next.landing,
         next.estimate, next.category, next.inspiration, JSON.stringify(next.links), JSON.stringify(next.tags),
-        next.source, next.operatorId, next.completedById, next.report, now, id,
+        next.source, next.operatorId, next.completedById, next.report, next.blockedReason, now, id,
       )
       this.recomputeAncestors(row.parentId)
       if (next.parentId !== row.parentId) this.recomputeAncestors(next.parentId)
@@ -418,10 +422,11 @@ export class GanttStore {
     return this.getNode(id)
   }
 
-  /** @param {string} id @param {TaskStatus} status @param {number} [progress] @returns {TaskNode | null} */
-  setStatus(id, status, progress) {
+  /** @param {string} id @param {TaskStatus} status @param {number} [progress]
+   * @param {unknown} [blockedReason] @returns {TaskNode | null} */
+  setStatus(id, status, progress, blockedReason) {
     /** @type {TaskPatch} */
-    const patch = { status }
+    const patch = { status, blockedReason }
     if (progress !== undefined) patch.progress = progress
     return this.update(id, patch)
   }
@@ -437,7 +442,7 @@ export class GanttStore {
       const startDate = assertDate(child.startDate ?? parent.startDate, `children[${index}].startDate`)
       const endDate = assertDate(child.endDate ?? parent.endDate, `children[${index}].endDate`)
       assertRange(startDate, endDate)
-      return { title: normalizeTitle(child.title), description: normalizeDescription(child.description), status, progress: child.progress === undefined ? defaultProgress(status) : normalizeProgress(child.progress), startDate, endDate, ref: '', ...normalizeExtras(child), links: this.normalizeLinks(child.links), tags: normalizeTags(child.tags) }
+      return { title: normalizeTitle(child.title), description: normalizeDescription(child.description), status, progress: child.progress === undefined ? defaultProgress(status) : normalizeProgress(child.progress), startDate, endDate, ref: '', ...normalizeExtras(child), links: this.normalizeLinks(child.links), tags: normalizeTags(child.tags), blockedReason: resolveBlockedReason(status, child.blockedReason) }
     })
     /** @type {string[]} */
     const created = []
@@ -478,7 +483,7 @@ export class GanttStore {
     const ids = []
     this.transaction(() => {
       for (const [parent, title, description, status, progress, startOffset, endOffset, sortOrder] of SEED_TASKS) {
-        ids.push(this.insertTask({ parentId: parent === null ? null : ids[parent], title, description, status, progress, startDate: addDays(today, startOffset), endDate: addDays(today, endOffset), sortOrder, kind: 'task', ref: '', state: '', lane: '', dep: '', doneWhen: '', landing: '', estimate: '', category: '', inspiration: '', links: [], tags: [], source: 'manual', operatorId: '', completedById: '', report: '' }))
+        ids.push(this.insertTask({ parentId: parent === null ? null : ids[parent], title, description, status, progress, startDate: addDays(today, startOffset), endDate: addDays(today, endOffset), sortOrder, kind: 'task', ref: '', state: '', lane: '', dep: '', doneWhen: '', landing: '', estimate: '', category: '', inspiration: '', links: [], tags: [], source: 'manual', operatorId: '', completedById: '', report: '', blockedReason: '' }))
       }
     })
     return { seeded: true, taskCount: ids.length }
@@ -508,7 +513,7 @@ export class GanttStore {
         draft.description, draft.status, draft.progress, draft.startDate, draft.endDate, draft.sortOrder,
         draft.kind, draft.ref, draft.state, draft.lane, draft.dep, draft.doneWhen, draft.landing,
         draft.estimate, draft.category, draft.inspiration, JSON.stringify(draft.links), '[]', draft.source,
-        '', '', '', now, now)
+        '', '', '', draft.blockedReason, now, now)
       idByRef.set(draft.ref, id)
     }
     for (const draft of updates) {
@@ -517,7 +522,7 @@ export class GanttStore {
         draft.description, draft.status, draft.progress, draft.startDate, draft.endDate, draft.sortOrder,
         draft.state, draft.lane, draft.dep, draft.doneWhen, draft.landing, draft.estimate, draft.category,
         draft.inspiration, JSON.stringify(draft.links), JSON.stringify(previous.tags),
-        previous.operatorId, previous.completedById, previous.report, now, draft.id)
+        previous.operatorId, previous.completedById, previous.report, draft.blockedReason, now, draft.id)
     }
     for (const id of deletes) remove.run(id)
     return { inserted: inserts.length, updated: updates.length, removed: deletes.length }
@@ -573,14 +578,14 @@ export class GanttStore {
       const startDate = assertDate(child.startDate ?? fallbackDate ?? parent.startDate, `children[${index}].startDate`)
       const endDate = assertDate(child.endDate ?? (fallbackDate === null ? parent.endDate : addDays(startDate, 3)), `children[${index}].endDate`)
       assertRange(startDate, endDate)
-      return { title: normalizeTitle(child.title), description: normalizeDescription(child.description), status, progress: child.progress === undefined ? defaultProgress(status) : normalizeProgress(child.progress), startDate, endDate, ...normalizeExtras(child, `children[${index}].`), links: this.normalizeLinks(child.links), tags: normalizeTags(child.tags), plan: child.plan === undefined ? null : normalizePlanDraft(child.plan, index) }
+      return { title: normalizeTitle(child.title), description: normalizeDescription(child.description), status, progress: child.progress === undefined ? defaultProgress(status) : normalizeProgress(child.progress), startDate, endDate, ...normalizeExtras(child, `children[${index}].`), links: this.normalizeLinks(child.links), tags: normalizeTags(child.tags), blockedReason: resolveBlockedReason(status, child.blockedReason), plan: child.plan === undefined ? null : normalizePlanDraft(child.plan, index) }
     })
     const result = this.transaction(() => {
       const base = this.nextSortOrder(id)
       /** @type {string[]} */
       const blockIds = []
       const childIds = normalized.map((child, index) => {
-        const childId = this.insertTask({ parentId: id, title: child.title, description: child.description, status: child.status, progress: child.progress, startDate: child.startDate, endDate: child.endDate, sortOrder: base + index, kind: 'task', ref: '', state: '', lane: child.lane, dep: child.dep, doneWhen: child.doneWhen, landing: child.landing, estimate: child.estimate, category: child.category, inspiration: child.inspiration, links: child.links, tags: child.tags, source: 'manual', operatorId: '', completedById: '', report: '' })
+        const childId = this.insertTask({ parentId: id, title: child.title, description: child.description, status: child.status, progress: child.progress, startDate: child.startDate, endDate: child.endDate, sortOrder: base + index, kind: 'task', ref: '', state: '', lane: child.lane, dep: child.dep, doneWhen: child.doneWhen, landing: child.landing, estimate: child.estimate, category: child.category, inspiration: child.inspiration, links: child.links, tags: child.tags, source: 'manual', operatorId: '', completedById: '', report: '', blockedReason: child.blockedReason })
         if (child.plan !== null) {
           blockIds.push(this.writeTaskBlock(childId, {
             date: child.plan.date,
@@ -858,13 +863,14 @@ export class GanttStore {
     if (report === '') throw new GanttError('report is required')
     const status = input.status === undefined ? 'done' : normalizeStatus(input.status)
     const progress = input.progress === undefined ? defaultProgress(status, task.progress) : normalizeProgress(input.progress)
+    const blockedReason = resolveBlockedReason(status, input.blockedReason, task.status, task.blockedReason)
     const sessionId = input.session === undefined || input.session === null ? '' : textValue(input.session)
     const now = new Date().toISOString()
     const event = this.transaction(() => {
       this.db.prepare(
         `UPDATE tasks SET operator_id = CASE WHEN operator_id = '' THEN ? ELSE operator_id END,
-         completed_by_id = ?, report = ?, status = ?, progress = ?, updated_at = ? WHERE id = ?`,
-      ).run(agent.id, agent.id, report, status, progress, now, task.id)
+         completed_by_id = ?, report = ?, status = ?, progress = ?, blocked_reason = ?, updated_at = ? WHERE id = ?`,
+      ).run(agent.id, agent.id, report, status, progress, blockedReason, now, task.id)
       this.recomputeAncestors(task.parentId)
       const chars = [...report]
       const summary = chars.length > MAX_EVENT_REPORT ? `${chars.slice(0, MAX_EVENT_REPORT).join('')}…` : report

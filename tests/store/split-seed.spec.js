@@ -24,7 +24,7 @@ describe('split', () => {
     })
     const result = store.split(parent.id, [
       { title: ' First ', description: ' detail ', status: 'done' },
-      { title: 'Second', startDate: '2024-01-05', endDate: '2024-01-06', status: 'blocked', progress: 20 },
+      { title: 'Second', startDate: '2024-01-05', endDate: '2024-01-06', status: 'blocked', progress: 20, blockedReason: 'waiting on x' },
       { title: 'Third' },
     ])
     expect(result.parent.id).toBe(parent.id)
@@ -104,7 +104,7 @@ describe('split', () => {
     expectGanttError(() => store.split(parent.id, [{ title: 'c', description: 5 }]), 'description must be a string')
     expectGanttError(
       () => store.split(parent.id, [{ title: 'c', status: 'nope' }]),
-      'status must be one of todo, in_progress, blocked, done, cancelled',
+      'status must be one of todo, in_progress, waiting, blocked, done, cancelled',
     )
     expectGanttError(
       () => store.split(parent.id, [{ title: 'c', progress: 'x' }]),

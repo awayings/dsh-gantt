@@ -5,11 +5,12 @@
 
 import { sessionDisplay } from '../../shared/session.js'
 import { flattenTree } from '../tree.js'
+import { blockedByText } from './blocked-by.js'
 
 /** @typedef {import('../tree.js').TreeTaskNode} TreeTaskNode */
 
 /** Human labels for the task status vocabulary. @type {Record<string, string>} */
-export const STATUS_LABELS = { todo: '待办', in_progress: '进行中', blocked: '阻塞', done: '已完成', cancelled: '已废弃' }
+export const STATUS_LABELS = { todo: '待办', in_progress: '进行中', waiting: '等验证', blocked: '阻塞', done: '已完成', cancelled: '已废弃' }
 
 /** Human labels for the task-kind vocabulary. @type {Record<string, string>} */
 export const KIND_LABELS = { track: '支线', node: '节点', task: '任务' }
@@ -86,6 +87,13 @@ export function renderFocusChain(tasks, focus) {
   return lines
 }
 
+/** The `卡在 …` detail line of one focus, or nothing when it is not blocked.
+ * @param {TreeTaskNode} focus @returns {string[]} */
+function blockedLine(focus) {
+  const text = blockedByText(focus)
+  return text === '' ? [] : [`- ${text}`]
+}
+
 /** Render the focused task's own fields and its direct children.
  * @param {TreeTaskNode[]} tasks @param {TreeTaskNode} focus
  * @param {Map<string, string>} [agentNames] agent id → display name
@@ -106,6 +114,7 @@ export function renderFocusDetail(tasks, focus, agentNames = new Map()) {
     ...(description === '' ? [] : [`- 描述：${description.split(/\r?\n/).join('\n  ')}`]),
     `- 层级：第 ${depth} 层`,
     `- 状态：${STATUS_LABELS[focus.status] ?? focus.status}`,
+    ...blockedLine(focus),
     ...(focus.operatorId === '' ? [] : [`- 操作人：${agentNames.get(focus.operatorId) ?? focus.operatorId}`]),
     `- 完成标准：${focus.doneWhen === '' ? '（未填写）' : focus.doneWhen}`,
   ]

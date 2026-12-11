@@ -26,6 +26,7 @@ function existing(overrides = {}) {
     links: [],
     parentId: null,
     source: 'tracker',
+    blockedReason: '',
     ...overrides,
   }
 }

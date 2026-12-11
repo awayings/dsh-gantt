@@ -5,6 +5,7 @@
 // include direct children. Pure and deterministic: it never reads the clock
 // (the caller passes today) and never touches the store.
 
+import { blockedByText } from './blocked-by.js'
 import { KIND_LABELS, STATUS_LABELS } from './chain.js'
 
 /** @typedef {import('./build.js').TreeTaskNode} TreeTaskNode */
@@ -12,7 +13,8 @@ import { KIND_LABELS, STATUS_LABELS } from './chain.js'
 /**
  * The child marker of a root row: the child count plus the in-progress and
  * overdue tally. Cancelled children keep the count honest but never read as
- * overdue, and a zero tally renders nothing extra.
+ * overdue, and waiting children are not overdue either (their work is done and
+ * only awaiting verification); a zero tally renders nothing extra.
  * @param {TreeTaskNode[]} children
  * @param {string} today
  * @returns {string}
@@ -22,7 +24,7 @@ function childSummary(children, today) {
   const active = children.filter(child => child.status !== 'cancelled')
   const parts = []
   const inProgress = active.filter(child => child.status === 'in_progress').length
-  const overdue = active.filter(child => child.status !== 'done' && child.endDate < today).length
+  const overdue = active.filter(child => child.status !== 'done' && child.status !== 'waiting' && child.endDate < today).length
   if (inProgress > 0) parts.push(`${inProgress} 进行中`)
   if (overdue > 0) parts.push(`${overdue} 逾期`)
   return ` · ${children.length} 个子任务${parts.length === 0 ? '' : `（${parts.join(' · ')}）`}`
@@ -44,7 +46,9 @@ function overviewLine(task, depth, today, summarize) {
   const children = summarize
     ? childSummary(task.children, today)
     : (task.children.length === 0 ? '' : ` · ${task.children.length} 个子任务`)
-  return `${'  '.repeat(depth - 1)}- ${task.number} ${task.title}（${kind} · ${status}）${children}`
+  const blocked = blockedByText(task)
+  const blockSuffix = blocked === '' ? '' : ` · ${blocked}`
+  return `${'  '.repeat(depth - 1)}- ${task.number} ${task.title}（${kind} · ${status}）${children}${blockSuffix}`
 }
 
 /**

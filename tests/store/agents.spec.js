@@ -323,7 +323,7 @@ describe('reportCompletion', () => {
     expectGanttError(() => store.reportCompletion({ taskId: task.id, agentId: '   ', report: 'x' }), 'agentId is required')
     expectGanttError(
       () => store.reportCompletion({ taskId: task.id, agentId: agent.id, report: 'x', status: 'archived' }),
-      'status must be one of todo, in_progress, blocked, done, cancelled',
+      'status must be one of todo, in_progress, waiting, blocked, done, cancelled',
     )
     expectGanttError(
       () => store.reportCompletion({ taskId: task.id, agentId: agent.id, report: 'x', progress: 'high' }),

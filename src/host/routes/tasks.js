@@ -68,7 +68,7 @@ export const updateTaskRoute = {
 export const statusRoute = {
   method: 'POST',
   path: '/api/gantt/task/status',
-  description: 'Change only status and/or progress. Body: { id, status, progress? }.',
+  description: 'Change only status and/or progress. Body: { id, status, progress?, blockedReason? }. A blocked status needs blockedReason.',
   fetch: async (request, { store }) => {
     const body = await readBody(request)
     const id = requiredId(body)
@@ -76,6 +76,7 @@ export const statusRoute = {
       id,
       /** @type {TaskStatus} */ (body.status),
       /** @type {number | undefined} */ (body.progress),
+      body.blockedReason,
     )
     return json({ ok: true, task })
   },

@@ -92,7 +92,7 @@ describe('computeBrief', () => {
   })
 
   it('returns an empty brief for a tree without tracks', () => {
-    store.create({ title: 'Manual only', status: 'blocked' })
+    store.create({ title: 'Manual only', status: 'blocked', blockedReason: 'waiting on x' })
     expect(store.snapshot().brief).toEqual({ pending: 1, frontier: [], next: [], lanes: [] })
   })
 })
