@@ -24,6 +24,20 @@ function barRange(task, timeline) {
  * is still empty. doneWhen alone marks nothing — decomposed tasks carry it,
  * plain tasks never do — so an ordinary task stays plain here. The row dims
  * and the bar goes dashed until the idea is groomed into a commitment. */
+/** The compact text of one blocking task: number, title, and the recorded
+ * reason (or the legacy "missing reason" wording when the row predates the
+ * required field).
+ * @param {{ number: string, title: string, reason: string }} blocked
+ * @param {(key: string) => string} t
+ * @returns {string} */
+function blockedByLabel(blocked, t) {
+  const key = blocked.reason === '' ? 'row.blockedByMissingReason' : 'row.blockedBy'
+  return t(key)
+    .replace('{number}', blocked.number)
+    .replace('{title}', blocked.title)
+    .replace('{reason}', blocked.reason)
+}
+
 function isUnshaped(task) {
   return task.kind !== 'track' && !task.hasChildren && task.status === 'todo'
     && Boolean(task.inspiration) && !task.doneWhen
@@ -32,6 +46,11 @@ function MetaChips({ task, t }) {
   const chips = []
   const push = (key, label, title) => {
     chips.push(h('span', { key, className: 'gantt-row-chip', title }, label))
+  }
+  const blocked = task.blockedBy ?? null
+  if (blocked !== null) {
+    const label = blockedByLabel(blocked, t)
+    chips.push(h('span', { key: 'blockedBy', className: 'gantt-row-chip gantt-row-blocked', title: label }, label))
   }
   if (task.kind === 'track') {
     if (task.lane) push('lane', task.lane, `${t('field.lane')}: ${task.lane}`)
@@ -70,7 +89,9 @@ function TaskBar({ task, timeline, onSelect, drag, onDragPreview, onDragCommit, 
   const range = barRange({ ...task, startDate: previewStart, endDate: previewEnd }, timeline)
   if (range === null) return null
   const stepPx = cellWidth(timeline)
-  const overdue = task.status !== 'done' && task.status !== 'cancelled' && task.endDate < timeline.today
+  // Waiting work is done and only awaiting verification or a moment, so it is
+  // never painted as overdue.
+  const overdue = task.status !== 'done' && task.status !== 'cancelled' && task.status !== 'waiting' && task.endDate < timeline.today
   // The whole bar moves; the two edge zones resize. Window-level listeners keep
   // the gesture alive when the pointer leaves the selected row.
   const beginDrag = (event) => {

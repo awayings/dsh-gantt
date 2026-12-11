@@ -137,6 +137,10 @@ export const CSS_GRID = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .gantt-row-blocked {
+    border-color: var(--dsw-alias-state-error-primary);
+    color: var(--dsw-alias-state-error-primary);
+  }
   .gantt-row-tag {
     color: var(--gantt-accent);
     border-color: color-mix(in srgb, var(--gantt-accent) 30%, transparent);

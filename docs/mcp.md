@@ -151,9 +151,9 @@ as text; they never crash the server.
 | `get_task_context` | Read one task's stable markdown context |
 | `create_task` | Create a child task, or append a new last sibling of a task |
 | `decompose_task` | Split one task into 1–100 child tasks |
-| `update_task` | Update status, progress, title, description, doneWhen, or dates |
+| `update_task` | Update status, progress, title, description, doneWhen, dates, or the blocked reason |
 | `track_task` | Record a round against a task without writing the tree |
-| `report_completion` | Write the operator, completer, report, status, and progress back |
+| `report_completion` | Write the operator, completer, report, status, progress, and blocked reason back |
 | `get_worker_guide` | Read the full worker playbook |
 
 All twelve tools return `{ "ok": true, … }` on success and `isError` content on a
@@ -174,7 +174,8 @@ When the task was delegated through the dispatcher's `gantt_delegate`, a
 task in `done`, `blocked`, or `cancelled` — also completes the armed
 `dispatch_notices` row, and the DSH host steers one lightweight message (point
 number and status, never the report) into the conversation that delegated the
-task. The worker does nothing extra: the write-back it already makes is the
+task. `waiting` is accepted by the ledger but is not a notice status: work that
+is only awaiting verification does not wake the dispatcher. The worker does nothing extra: the write-back it already makes is the
 signal, and the task tree stays the only state authority.
 
 ### `register_agent`
@@ -237,7 +238,8 @@ same shape as `register_agent`'s `agent`.
 | `limit` | no | Integer 1–100, default 20 |
 
 - `ready` — pending leaves (`todo`/`blocked`, no children) whose `dep` is empty
-  or points at a completed imported node.
+  or points at a completed imported node. `waiting` rows are never pending: they
+  are done and only awaiting verification, so no ready class returns them.
 - `next` — the frontier rule `computeBrief(tree).next`: the first executable
   pick per track.
 - `todo` — every pending leaf.
@@ -363,7 +365,8 @@ The markdown is stable and deterministic (it never contains the current time):
 title, status/progress/operator/completer/description/doneWhen/dates/category/
 estimate/landing/inspiration/dependency, the link list, `## 任务链路`,
 `## 当前任务`, `## 汇报结果` when a report exists, and `## 任务轨迹` with the
-newest recorded events. Unknown ids are `isError` text `task … was not found`.
+newest recorded events. A blocked task (or a rolled-up blocked branch) carries
+`卡在 <number>：<title>（<reason>）`, naming the task it is actually stuck on. Unknown ids are `isError` text `task … was not found`.
 
 ### `create_task`
 
@@ -376,7 +379,8 @@ newest recorded events. Unknown ids are `isError` text `task … was not found`.
 | `description` | no | At most 4000 characters |
 | `inspiration` | no | Source of the idea, kept verbatim; a new todo with this and no doneWhen renders unshaped |
 | `category` | no | Optional category |
-| `status` | no | Status vocabulary; default `todo` |
+| `status` | no | Status vocabulary; default `todo`. `blocked` requires `blockedReason` in the same call |
+| `blockedReason` | no | Why the task is blocked (at most 500 characters); required when the status becomes `blocked` |
 | `startDate` / `endDate` | no | `YYYY-MM-DD`; default the later of today and the parent task's start, then + 3 days |
 | `agentName` | no | Registered agent recorded as `operatorId` when the task has none |
 | `session` | no | The worker's own conversation/run id, recorded in the trajectory |
@@ -399,7 +403,8 @@ tool. Returns
 | `agentName` / `session` | no | As on `create_task` |
 
 Each child needs `title` and a verifiable `doneWhen`; `description`,
-`estimate`, `category`, `landing`, `inspiration`, and `status` are optional.
+`estimate`, `category`, `landing`, `inspiration`, `status`, and `blockedReason`
+(required when that child's status is `blocked`) are optional.
 Nesting depth is unlimited; only the 100-children-per-call cap remains.
 Returns `{ "ok": true, "parent": { … }, "children": [ … ] }`. Read
 `get_task_context` first: a decomposition needs the ancestor chain and the
@@ -411,7 +416,8 @@ background the parent carries, which a title alone does not provide.
 | --- | --- | --- |
 | `taskId` | yes | Internal id, point number, or ref |
 | `title`, `description`, `doneWhen` | no | Any one is enough to write |
-| `status` | no | Status vocabulary |
+| `status` | no | Status vocabulary; `blocked` requires `blockedReason` in the same call |
+| `blockedReason` | no | Why the task is blocked (at most 500 characters); kept while it stays blocked, cleared when it leaves `blocked` |
 | `progress` | no | 0–100 |
 | `startDate` / `endDate` | no | `YYYY-MM-DD` |
 | `summary` | no | What changed, or the completion evidence; recorded in the trajectory |
@@ -455,8 +461,9 @@ themselves: after editing this guide, `MCP_INSTRUCTIONS`, a tool schema, or
 | `taskId` | yes | Internal id, point number, or ref |
 | `agentId` or `agentName` | yes | One registered operator, by id or by unique name |
 | `report` | yes | Non-empty, at most 4000 characters |
-| `status` | no | Status vocabulary; default `done` |
-| `progress` | no | 0–100; default follows `defaultProgress` for the status |
+| `status` | no | Status vocabulary; default `done`. `blocked` requires `blockedReason` in the same call |
+| `blockedReason` | no | Why the task is blocked (at most 500 characters); required when the reported status is `blocked` |
+| `progress` | no | 0–100; default follows `defaultProgress` for the status (`waiting` defaults to 100) |
 | `session` | no | The worker's own conversation/run id, recorded on the `complete` event |
 
 The write happens in one transaction: `operator_id` is set only when it was

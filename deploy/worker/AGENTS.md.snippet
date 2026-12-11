@@ -42,7 +42,8 @@ shell 不读 rc 文件，裸名命令常不在 PATH（远端退出码 127），�
 `task ... was not found`，此时用 `list_ready_tasks` 或按关键词 `search_tasks`
 重新解析，不要猜。没有人给你派单：任务是你自己拉取的。链路不明确就问人；没人能
 回答，就把 `status` 设为
-`"blocked"`，并在 `summary` 里写清阻塞条件。
+`"blocked"`，并用 `blockedReason` 写清卡在什么上（缺 reason 会 400）；工作已完成、
+只等验证或等时间点时设 `status: "waiting"`，它不算逾期、也不当待办追。
 
 **提交时带上点号编号。** 给甘特任务写代码并提交时，把任务的点号编号放在 commit
 标题末尾：`feat(today): 加粗计划行 (1.8.1)`；模板

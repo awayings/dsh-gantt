@@ -51,6 +51,9 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
   const [datesLocked, setDatesLocked] = useState(false)
   const [status, setStatus] = useState(task?.status ?? 'todo')
   const [progress, setProgress] = useState(task?.progress ?? 0)
+  // The reason a blocked task is stuck on: kept with the block only, so it is
+  // cleared as soon as the status leaves blocked.
+  const [blockedReason, setBlockedReason] = useState(task?.blockedReason ?? '')
   // The dialog owns the tag list until Save; a create starts empty and an edit
   // reopens the task's own tags.
   const [tags, setTags] = useState(() => (Array.isArray(task?.tags) ? [...task.tags] : []))
@@ -82,6 +85,11 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
       setError(t('validation.dates'))
       return
     }
+    const cleanBlockedReason = blockedReason.trim()
+    if (!hasChildren && status === 'blocked' && cleanBlockedReason === '') {
+      setError(t('validation.blockedReason'))
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -99,6 +107,7 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
             status,
             progress: Number(progress),
             tags: [...tags],
+            ...(status === 'blocked' ? { blockedReason: cleanBlockedReason } : {}),
           }),
         })
         onSaved(t('notice.created'), result.task.id)
@@ -119,6 +128,9 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
           body.endDate = endDate
           body.status = status
           body.progress = Number(progress)
+          // Only a blocked write carries the reason; the store clears it when
+          // the status leaves blocked, so switching away needs no explicit clear.
+          if (status === 'blocked') body.blockedReason = cleanBlockedReason
         }
         const result = await requestJson('api/gantt/task/update', {
           method: 'POST',
@@ -161,16 +173,24 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
   }
   const changeStatus = (next) => {
     setStatus(next)
-    if (next === 'done') setProgress(100)
+    // The reason described this block only; leaving blocked drops it.
+    if (next !== 'blocked') setBlockedReason('')
+    if (next === 'done' || next === 'waiting') setProgress(100)
     else if (next === 'todo') setProgress(0)
     else if (next === 'in_progress' && (progress === 0 || progress === 100)) setProgress(50)
   }
   const changeProgress = (next) => {
     const value = Number(next)
     setProgress(value)
-    if (value >= 100) setStatus('done')
-    else if (value <= 0) setStatus('todo')
-    else if (status === 'todo' || status === 'done') setStatus('in_progress')
+    if (value >= 100) {
+      setStatus('done')
+      setBlockedReason('')
+    } else if (value <= 0) {
+      setStatus('todo')
+      setBlockedReason('')
+    } else if (status === 'todo' || status === 'done') {
+      setStatus('in_progress')
+    }
   }
   // An empty, already added or over-the-cap tag is ignored; only a real append
   // clears the input, so a rejected duplicate stays visible for editing.
@@ -315,6 +335,18 @@ export function TaskDialog({ mode, task, parentTask, parentOptions, allTags, tod
       STATUSES.map(value => h('option', { key: value, value }, t(`status.${value}`))),
       ),
     ),
+    !hasChildren && status === 'blocked'
+      ? h(Field, { label: t('field.blockedReason'), full: true, hint: t('field.blockedReasonHint') },
+        h('textarea', {
+          className: 'gantt-textarea',
+          value: blockedReason,
+          maxLength: 500,
+          'data-field': 'blockedReason',
+          placeholder: t('field.blockedReasonPlaceholder'),
+          onChange: event => setBlockedReason(event.target.value),
+        }),
+      )
+      : null,
     h(Field, { label: `${t('field.progress')} · ${progress}%`, hint: hasChildren ? null : t('field.progressHint') },
       h('input', {
         className: 'gantt-range',

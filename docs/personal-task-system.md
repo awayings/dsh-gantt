@@ -136,6 +136,7 @@ v3 tree adds the tracker's addressing and execution metadata to the same row:
 | `description` | `…` | Node: the `done_when` cell; track: the blocker | yes |
 | `links` | `[{ "type": "memory", … }]` | Plugin-side links, see [Links](#links) | no |
 | `tags` | `["投资", "复盘"]` | Manual labels, see [Tags](#tags) | no |
+| `blockedReason` | `等上游接口` | Why the task is stuck; required when a write makes it `blocked` | no |
 | `landing` | `invest/strategy-ledger.md` | Repo-relative landing point | no |
 | `estimate` | `2h` | Estimated effort | no |
 | `category` | `A 主攻片` | Slot class | no |
@@ -183,15 +184,21 @@ affect status or progress.
 The tracker is hand-written and its state words drift, so the parser normalises
 aliases before storing (`render_tree.py:44-52` defines the same aliases). The
 stored `state` keeps the normalised tracker word — `撤销` stays `撤销` — while
-`status` is the plugin's five-value vocabulary:
+`status` is the plugin's six-value vocabulary:
 
 | Tracker state | Stored `state` | `status` | `progress` |
 | --- | --- | --- | --- |
 | 已过 / 已完成 / 完成 | 已过 | `done` | 100 |
 | 进行 / 进行中 / 在做 | 进行 | `in_progress` | 50 |
+| 等验证 / 待验证 | 等验证 | `waiting` | 100 |
 | 卡住 | 卡住 | `blocked` | 0 |
 | 未开始 / 已立项 / 待定 / 没开始 / 未知 | 未开始 | `todo` | 0 |
 | 撤销 | 撤销 | `done` | 100 |
+
+`等验证`（and the variant `待验证`) is the tracker's "work is done, waiting for
+verification or a moment" state: it stores progress 100, reads `waiting`, and is
+never counted as overdue or as a pending leaf. A task only becomes blocked with
+a reason (`blockedReason`, at most 500 characters); leaving `blocked` clears it.
 
 `撤销` is treated as closed, not as a separate status, because every read-side
 rule in the tracker counts it as done. A state word outside this table is kept
@@ -216,13 +223,17 @@ and nodes:
 2. otherwise the parent's own state decides: parent 进行 → `in_progress`;
 3. a 卡住 child → `blocked`;
 4. any 进行/已过 child → `in_progress`;
-5. otherwise `todo`.
+5. at least one 等验证 child and every unfinished child 等验证 → `waiting`;
+6. otherwise `todo`.
 
 The consequence is visible on a track row: 投资系统 reads `in_progress` even
 while all of its children are 未开始, because the track itself carries
 `进行`. A manual parent (`state` empty) keeps the child-derived rule the v1 tree
 always had: every child done → `done`, any blocked → `blocked`, any in progress
-or progress > 0 → `in_progress`, otherwise `todo`. Parent dates and progress
+→ `in_progress`, every unfinished child waiting → `waiting`, progress > 0 →
+`in_progress`, otherwise `todo`. A blocked parent also carries `blockedBy`, the
+nearest blocking task (a blocked leaf points at itself), so a rolled-up branch
+names who it is stuck on instead of only that something is stuck. Parent dates and progress
 are still the min/max and mean of the **active** children; cancelled children
 are ignored, and a parent left with none reads `cancelled` with progress 0.
 
@@ -318,7 +329,8 @@ lines 213-233; `TREE.md` §二 "两个不同的下一个"). The `brief` object o
 Definitions used by the plugin:
 
 - A **pending leaf** has no children and `status` `todo` or `blocked`. A leaf
-  that is `in_progress` is already moving and is not pending.
+  that is `in_progress` is already moving and is not pending, and a `waiting`
+  leaf is finished work awaiting verification, so it is not pending either.
 - `dep` is satisfied when it is empty or the referenced node is done. `dep` is a
   single node id; there is no graph.
 - Ids compare by numeric dot segment (`1.10` sorts after `1.9`), not by plain
@@ -371,7 +383,8 @@ selection layer is a deterministic heuristic, not the frozen M1–M3 solver; see
 ### Candidates and track roles
 
 - A candidate is a **ready leaf**: no children, `status` `todo` or `blocked`,
-  and an empty `dep` or a `dep` whose dotted node id is `done`.
+  and an empty `dep` or a `dep` whose dotted node id is `done`. `waiting` rows
+  are never candidates: they are not actionable, only awaiting verification.
 - A track's role is `core` when its state is 进行/进行中 or its status is
   `in_progress`; `blocked` when its state is 卡住 or its status is `blocked`;
   `done` when its state is 已过/撤销 or its status is `done`; otherwise
@@ -504,8 +517,9 @@ only.
 - Header: the tree size (`track · node · task` counts); a zero count omits its
   segment entirely.
 - One section per track with lane, state, and blocker; nodes are indented by
-  depth and carry state, dates, landing point, `done_when`, dependency, and
-  links inline.
+  depth and carry state, dates, landing point, `done_when`, dependency, links,
+  and — when blocked — `卡在 <number>：<title>（<reason>）` naming the task it is
+  stuck on.
 - A today section: the day's metadata, core goal, and its time blocks with slot,
   landing point, estimate, and inspiration.
 - An integrity section listing the same warnings the Today page derives.

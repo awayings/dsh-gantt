@@ -6,6 +6,7 @@ export const DAY_MS = 86_400_000
 export const STATUS_COLOR = {
   todo: 'var(--dsw-alias-state-idle-primary)',
   in_progress: 'var(--dsw-alias-brand-primary)',
+  waiting: 'var(--dsw-alias-state-warn-primary)',
   blocked: 'var(--dsw-alias-state-error-primary)',
   done: 'var(--dsw-alias-state-success-primary)',
   cancelled: 'var(--dsw-alias-label-secondary)',

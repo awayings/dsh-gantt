@@ -46,10 +46,10 @@ Base URL: the origin printed by your own `dsh web` launch, for example
 | `GET` | `/api/gantt/work/skills` | — | `200 { ok, available, skills }` |
 | `GET` | `/api/gantt/work/team` | `?sessionId=<id>` | `200 { ok, available, agents }` |
 | `GET` | `/api/gantt/meta` | — | `200` database path, statuses, kinds, link types, endpoint catalog |
-| `POST` | `/api/gantt/tasks` | `{ title, parentId?, startDate?, endDate?, status?, progress?, description?, kind?, ref?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }` | `201` created task |
-| `POST` | `/api/gantt/task/update` | `{ id, title?, description?, parentId?, startDate?, endDate?, status?, progress?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }` (`tags: null` clears) | `200` updated task |
-| `POST` | `/api/gantt/task/status` | `{ id, status, progress? }` | `200` updated task |
-| `POST` | `/api/gantt/task/split` | `{ id, children: [{ title, startDate?, endDate?, status?, progress?, description?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }] }` | `200` parent + created children |
+| `POST` | `/api/gantt/tasks` | `{ title, parentId?, startDate?, endDate?, status?, progress?, blockedReason?, description?, kind?, ref?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }` | `201` created task |
+| `POST` | `/api/gantt/task/update` | `{ id, title?, description?, parentId?, startDate?, endDate?, status?, progress?, blockedReason?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }` (`tags: null` clears) | `200` updated task |
+| `POST` | `/api/gantt/task/status` | `{ id, status, progress?, blockedReason? }` (a blocked status needs the reason) | `200` updated task |
+| `POST` | `/api/gantt/task/split` | `{ id, children: [{ title, startDate?, endDate?, status?, progress?, blockedReason?, description?, lane?, dep?, doneWhen?, landing?, estimate?, category?, inspiration?, links?, tags? }] }` | `200` parent + created children |
 | `POST` | `/api/gantt/task/decompose` | `{ id, planDate?, children: [...] }` (see [Decompose](#decompose-a-node)) | `200` parent, children, created plan blocks |
 | `POST` | `/api/gantt/task/schedule` | `{ id, date, startTime?, endTime?, slot?, category?, landing?, estimate?, inspiration?, detail? }` | `200` task + plan block |
 | `POST` | `/api/gantt/task/delete` | `{ id }` | `200` deleted id + its former parent |
@@ -82,10 +82,18 @@ share the `agents` table. The plugin itself never calls a model.
   to `task`. The create route technically accepts all three, but only a caller
   writing its own importer should create `track`/`node` rows — the UI never
   offers them.
-- **Status** is one of `todo`, `in_progress`, `blocked`, `done`, `cancelled`
-  (the vocabulary is also returned by `/tree` and `/meta`). `cancelled` marks an
+- **Status** is one of `todo`, `in_progress`, `waiting`, `blocked`, `done`,
+  `cancelled` (the vocabulary is also returned by `/tree` and `/meta`).
+  `waiting` means the work is done and only verification or a scheduled moment
+  remains: it stores progress 100 by default, counts in `stats.waiting`, and is
+  never overdue or actionable (it is not a pending leaf). `cancelled` marks an
   abandoned task: it keeps the row and its trajectory, but it is dropped from
   parent rollups, the stats ratio, the ready list, and the overdue count.
+- **Blocked reason** (`blockedReason`) is a trimmed string of at most 500
+  characters. A write that sets a task's status to `blocked` must carry a
+  non-empty reason (`400` otherwise); a write that keeps a blocked task blocked
+  may omit it (the stored reason is kept), and a write that moves the task away
+  from `blocked` clears it. Legacy blocked rows read `''` and stay editable.
 - **Progress** is a number from 0 to 100; it is rounded and clamped.
 - **Title** is trimmed and whitespace-collapsed, 1–200 characters.
 - **Description** is an optional string of at most 4000 characters; absent or
@@ -108,7 +116,10 @@ share the `agents` table. The plugin itself never calls a model.
     未开始;
   - for a manual parent (`state` empty) the child-derived rule applies: `done`
     when every child is done, `blocked` when any is blocked, `in_progress` when
-    any is in progress or progress > 0, otherwise `todo`.
+    any is in progress, `waiting` when at least one active child waits and every
+    unfinished active child is waiting, otherwise `in_progress` when progress >
+    0, else `todo`. The tracker branch inserts `waiting` in the same place,
+    after the in-progress/done test; `waiting` wins over the progress rule.
 
   Parent values are read-only; the UI never authors them. A decomposed node —
   imported or manual — is no longer an execution unit, so this is also how it
@@ -175,6 +186,7 @@ on read.
   "operatorId": "",
   "completedById": "",
   "report": "",
+  "blockedReason": "",
   "workSessionId": null,
   "title": "投资系统",
   "description": "主线数据底座还没收口。",
@@ -187,6 +199,7 @@ on read.
   "updatedAt": "2026-11-14T07:30:12.345Z",
   "number": "1",
   "hasChildren": true,
+  "blockedBy": null,
   "children": []
 }
 ```
@@ -211,6 +224,7 @@ on read.
 | `operatorId` | string | agent id that first took the task; written by `report_completion`, empty when unclaimed |
 | `completedById` | string | agent id that most recently reported completion; empty when never reported |
 | `report` | string | latest completion report, at most 4000 characters; empty when never reported |
+| `blockedReason` | string | why the task is blocked, at most 500 characters; required when a write makes it `blocked`, cleared when it leaves `blocked`, `''` on legacy rows |
 | `workSessionId` | string \| null | the task's dedicated work conversation from `work_sessions`, or `null` |
 | `title` | string | 1–200 characters |
 | `description` | string | may be empty |
@@ -221,6 +235,7 @@ on read.
 | `createdAt`, `updatedAt` | string | ISO 8601 timestamps |
 | `number` | string | *derived* hierarchical number from `sortOrder`, not the current sibling index |
 | `hasChildren` | boolean | *derived* |
+| `blockedBy` | object \| null | *derived*: `{ id, number, title, reason }` of the nearest blocking task (a blocked leaf points at itself; a rolled-up blocked parent carries its blocked child's `blockedBy`), `null` otherwise |
 | `children` | array | *derived* child tasks, same shape |
 
 ## Read the tree
@@ -233,8 +248,8 @@ curl -s http://127.0.0.1:3080/api/gantt/tree
 {
   "ok": true,
   "today": "2026-11-15",
-  "statuses": ["todo", "in_progress", "blocked", "done", "cancelled"],
-  "stats": { "total": 54, "done": 12, "inProgress": 9, "blocked": 3, "cancelled": 2, "overdue": 4, "progress": 23 },
+  "statuses": ["todo", "in_progress", "waiting", "blocked", "done", "cancelled"],
+  "stats": { "total": 54, "done": 12, "inProgress": 9, "waiting": 2, "blocked": 3, "cancelled": 2, "overdue": 4, "progress": 23 },
   "brief": {
     "pending": 20,
     "frontier": [
@@ -287,8 +302,9 @@ manual/decomposed tasks:
 | `total` | all rows in the tree |
 | `done` | rows whose derived status is `done` |
 | `inProgress` | rows whose derived status is `in_progress` |
+| `waiting` | rows whose derived status is `waiting` (counted, never overdue) |
 | `blocked` | rows whose derived status is `blocked` |
-| `overdue` | non-done rows whose `endDate` is before `today` |
+| `overdue` | non-done, non-cancelled, non-`waiting` rows whose `endDate` is before `today` |
 | `progress` | `round(done / total * 100)`, `0` for an empty tree |
 
 ### Filter the tree by tags
@@ -333,7 +349,8 @@ never stored. Its rules are in
 [personal-task-system.md](personal-task-system.md#frontier-and-next):
 
 - `pending` — the number of pending leaves in the whole tree. A pending leaf
-  has no children and `status` `todo` or `blocked`.
+  has no children and `status` `todo` or `blocked`; `waiting` is finished work
+  awaiting verification, so it is never pending and never a frontier/next pick.
 - `frontier` — at most one entry per track: the pending leaf with the highest
   dot id. A track with none contributes nothing.
 - `next` — at most one entry per track: the pending leaf with the lowest dot id
@@ -840,10 +857,10 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
 {
   "ok": true,
   "dbPath": "/home/you/.dsh/gantt/tasks.db",
-  "statuses": ["todo", "in_progress", "blocked", "done", "cancelled"],
+  "statuses": ["todo", "in_progress", "waiting", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [
@@ -1181,7 +1198,7 @@ The route is a no-op unless the database is empty:
 When rows already exist it returns only `{ "ok": true, "seeded": false,
 "taskCount": <existing count> }`. The seeded database holds 13 manual tasks (two
 root projects and their subtrees), which read back as
-`stats:{total:13,done:2,inProgress:4,blocked:2,overdue:0,progress:15}` on the day
+`stats:{total:13,done:2,inProgress:4,waiting:0,blocked:2,overdue:0,progress:15}` on the day
 it was seeded.
 
 ## Read a day plan
@@ -1384,7 +1401,9 @@ includes a `## 任务轨迹（会话与轮次）` section listing recent traject
 newest first, each with the full session id and turn, so the model can see how
 the task reached its current state. With no focus, the tool falls back to the
 one-level whole-tree overview (every root with its child count and an
-in-progress/overdue tally, drillable rows marked `· N 个子任务`); passing `id`
+in-progress/overdue tally — `waiting` children are not overdue — and a `卡在 …`
+suffix naming the blocking task of a blocked row, drillable rows marked
+`· N 个子任务`); passing `id`
 renders the one level below that parent instead, so the model can walk the tree
 down level by level. A drill
 read always renders fresh — the unchanged-since-last-read shortcut only covers
@@ -1404,7 +1423,8 @@ Create child tasks under one task.
 | `children[].doneWhen` | yes | Verifiable completion standard |
 | `children[].description` | no | Markdown or plain text, up to 4000 characters, trimmed |
 | `children[].estimate`, `category`, `landing`, `inspiration` | no | Optional metadata strings |
-| `children[].status` | no | `todo` (default), `in_progress`, `blocked`, `done`, or `cancelled` |
+| `children[].status` | no | `todo` (default), `in_progress`, `waiting`, `blocked`, `done`, or `cancelled` |
+| `children[].blockedReason` | no | Required when that child's `status` is `blocked`: at most 500 characters |
 
 Returns `{ ok: true, message: string }` listing the created children with their
 dotted ids and `doneWhen`. The store enforces the same rules as
@@ -1419,7 +1439,8 @@ Update one task's fields.
 | Parameter | Required | Meaning |
 | --- | --- | --- |
 | `id` | yes | Task: internal id, `ref`, or dotted number |
-| `status` | no | New status vocabulary value |
+| `status` | no | New status vocabulary value; `blocked` requires `blockedReason` in the same write |
+| `blockedReason` | no | Why the task is blocked (at most 500 characters); required when the write makes it `blocked`, kept when it stays blocked, cleared when it leaves `blocked` |
 | `progress` | no | 0–100 |
 | `title` | no | New title |
 | `description` | no | New description: markdown or plain text, up to 4000 characters, trimmed; an empty string clears it |
@@ -1458,7 +1479,8 @@ Create a task appended as the last sibling of the reference task.
 | `title` | yes | 1–200 characters |
 | `doneWhen` | no | Verifiable completion standard |
 | `description` | no | Optional note |
-| `status` | no | `todo` (default), `in_progress`, `blocked`, `done`, or `cancelled` |
+| `status` | no | `todo` (default), `in_progress`, `waiting`, `blocked`, `done`, or `cancelled` |
+| `blockedReason` | no | Required when `status` is `blocked`: at most 500 characters |
 | `startDate`, `endDate` | no | `YYYY-MM-DD`; default the later of today and the shared parent's start, then + 3 days |
 
 Returns `{ ok: true, message: string }` naming the reference and the new
@@ -1537,7 +1559,7 @@ All failures are JSON with a `4xx`/`5xx` status:
 | --- | --- | --- |
 | `400` | malformed JSON body | `request body must be valid JSON` |
 | `400` | body is not a JSON object | `request body must be a JSON object` |
-| `400` | missing/invalid field | `title is required`, `status must be one of todo, in_progress, blocked, done, cancelled`, `endDate must not be before startDate` |
+| `400` | missing/invalid field | `title is required`, `status must be one of todo, in_progress, waiting, blocked, done, cancelled`, `a blocked task needs a blockedReason: what is it stuck on?`, `endDate must not be before startDate` |
 | `400` | invalid links | `links must be an array`, `links[0].type must be one of memory, file, url, task, note` |
 | `400` | invalid tags | `tags must be an array`, `tags[0] must be a string`, `tags[0] must not be empty`, `tags must have at most 20 entries` |
 | `400` | invalid tag query | `tags[0] must not be empty`, `tags[0] must be at most 40 characters`, `tags must have at most 20 entries`, `mode must be one of any, and` |

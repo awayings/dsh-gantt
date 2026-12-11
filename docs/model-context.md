@@ -26,7 +26,7 @@ and adds one tool to the second:
 | --- | --- | --- |
 | System prompt sections | One `system/message` surface node, assembled by ascending `order` | `gantt:protocol`, order `700` — static text, no task data |
 | Tool schemas | `request/header.tools`, resolved per agent and model | Six tools: `gantt_context`, `gantt_decompose`, `gantt_update_task`, `gantt_track`, `gantt_create_task`, `gantt_capture` |
-| Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail, recent trajectory; empty text when no focus |
+| Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail (including a `卡在 …` line when the task is blocked), recent trajectory; empty text when no focus |
 | Conversation history | All surface messages replayed from the append-only event log | `task_events` rows are not messages; the model reads them through the focus context and `gantt_context` |
 
 Two consequences matter for this plugin:

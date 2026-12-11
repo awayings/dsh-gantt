@@ -144,7 +144,7 @@ export function GanttPage({ ctx }) {
     return () => window.removeEventListener('focus', onFocus)
   }, [refresh])
   const tasks = data?.tasks ?? []
-  const stats = data?.stats ?? { total: 0, done: 0, inProgress: 0, blocked: 0, overdue: 0, progress: 0 }
+  const stats = data?.stats ?? { total: 0, done: 0, inProgress: 0, waiting: 0, blocked: 0, overdue: 0, progress: 0 }
   const today = data?.today ?? todayIso()
   const dailyBrief = data?.dailyBrief ?? null
   const allTasks = useMemo(() => flattenTree(tasks), [tasks])
@@ -673,6 +673,10 @@ export function GanttPage({ ctx }) {
       h('div', { className: 'gantt-stat' },
         h('span', { className: 'gantt-dot', style: { '--st': STATUS_COLOR.in_progress } }),
         t('stats.inProgress'), h('b', null, stats.inProgress),
+      ),
+      h('div', { className: 'gantt-stat', 'data-stat': 'waiting' },
+        h('span', { className: 'gantt-dot', style: { '--st': STATUS_COLOR.waiting } }),
+        t('stats.waiting'), h('b', null, stats.waiting),
       ),
       h('div', { className: 'gantt-stat' },
         h('span', { className: 'gantt-dot', style: { '--st': STATUS_COLOR.done } }),

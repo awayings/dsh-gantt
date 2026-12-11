@@ -29,6 +29,8 @@ function task(fields) {
     operatorId: '',
     completedById: '',
     report: '',
+    blockedReason: '',
+    blockedBy: null,
     children: [],
     createdAt: '2026-11-01T00:00:00.000Z',
     updatedAt: '2026-11-01T00:00:00.000Z',
@@ -118,7 +120,7 @@ export function makeTree() {
 }
 
 export function makeStats() {
-  return { total: 6, done: 1, inProgress: 2, blocked: 1, overdue: 1, progress: 45 }
+  return { total: 6, done: 1, inProgress: 2, waiting: 0, blocked: 1, overdue: 1, progress: 45 }
 }
 
 /** Successful GET /api/gantt/tree payload. */
@@ -126,7 +128,7 @@ export function treePayload(overrides = {}) {
   return {
     ok: true,
     today: TODAY,
-    statuses: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'],
+    statuses: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'],
     tasks: makeTree(),
     stats: makeStats(),
     ...overrides,
@@ -138,9 +140,9 @@ export function emptyTreePayload(today = TODAY) {
   return {
     ok: true,
     today,
-    statuses: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'],
+    statuses: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'],
     tasks: [],
-    stats: { total: 0, done: 0, inProgress: 0, blocked: 0, overdue: 0, progress: 0 },
+    stats: { total: 0, done: 0, inProgress: 0, waiting: 0, blocked: 0, overdue: 0, progress: 0 },
   }
 }
 
@@ -150,7 +152,7 @@ export function metaPayload(overrides = {}) {
     ok: true,
     dbPath: '/data/home/ws-plugin/dsh-gantt/.tmp/gantt.db',
     engine: 'node:sqlite',
-    statuses: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'],
+    statuses: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'],
     schemaVersion: 1,
     taskCount: 6,
     endpoints: [
@@ -367,7 +369,7 @@ export function unifiedTreePayload(overrides = {}) {
   return {
     ok: true,
     today: TODAY,
-    statuses: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'],
+    statuses: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'],
     tasks: makeUnifiedTree(),
     stats: makeUnifiedStats(),
     brief: makeBrief(),
@@ -454,7 +456,7 @@ export function filterTreePayload(overrides = {}) {
   return {
     ok: true,
     today: TODAY,
-    statuses: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'],
+    statuses: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'],
     tasks: makeFilterTree(),
     stats: { total: 8, done: 0, inProgress: 3, blocked: 2, overdue: 0, progress: 20 },
     brief,

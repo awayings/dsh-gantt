@@ -287,7 +287,7 @@ Recorded decisions:
 
 | Directory | Project | Covers |
 | --- | --- | --- |
-| `tests/store/` | `host` (Node) | `src/host/store/`, `src/host/tree/`, `src/host/clock.js`, and `src/host/daily/`: task-day dates and next 08:00 (default zone, override, invalid fallback), schema migrations through v12 (the v12 permanent-slot normalization, the widened `todo`/`in_progress`/`blocked`/`done`/`cancelled` status CHECK, the task write-back columns, the `agents` table, the `tags` label column, and the `knowledge_entries` table) and the additive `focus`/`task_events`/`work_sessions` tables, conversation focus persistence/cascade, task-event trajectory (`track` included), work-session binding and recovery, immediate-sibling creation, tracker materialization and state preservation, stale-row handling, dates, numbering, rollups, validation, CRUD, split, seed, delete, decompose and schedule transactions, links, plan upserts and integrity, daily-brief windows/budgets/fairness/persistence/lookup rules, knowledge save/replace/query (task linking with unlink-on-delete, keyword LIKE escaping, hostile fields) |
+| `tests/store/` | `host` (Node) | `src/host/store/`, `src/host/tree/`, `src/host/clock.js`, and `src/host/daily/`: task-day dates and next 08:00 (default zone, override, invalid fallback), schema migrations through v13 (the v12 permanent-slot normalization, the v13 `waiting`/`blocked_reason` rebuild of `tasks` and `dispatch_notices`, the widened `todo`/`in_progress`/`waiting`/`blocked`/`done`/`cancelled` status CHECK, the task write-back columns, the `agents` table, the `tags` label column, and the `knowledge_entries` table) and the additive `focus`/`task_events`/`work_sessions` tables, conversation focus persistence/cascade, task-event trajectory (`track` included), work-session binding and recovery, immediate-sibling creation, tracker materialization and state preservation, stale-row handling, dates, numbering, rollups, validation, CRUD, split, seed, delete, decompose and schedule transactions, links, plan upserts and integrity, daily-brief windows/budgets/fairness/persistence/lookup rules, knowledge save/replace/query (task linking with unlink-on-delete, keyword LIKE escaping, hostile fields) |
 | `tests/host/` | `host` (Node) | `src/host/routes/`, the entry, `src/host/tools.js`, `src/host/knowledge.js`, `src/host/long-run.js`, and `src/host/tree/chain.js`: all twenty-eight routes, body parsing, status codes, error mapping, store lifecycle, `tree` + `brief` + `dailyBrief`, the brief read/recompute routes, the focus read/set/clear routes, the trajectory read route, the agent list/register, task-context, ready-list, and completion-report routes, the work read/bind/skills/team routes (including absent services and service rejection), `decompose`/`schedule`/`context`, the day/plan routes, six assistant tool definitions/reference resolution/execution (round tracking, sibling creation, and idea capture included), per-session context, automatic tool provenance, static/dynamic prompt context registration, and registration no-op without a tools or systemPrompt service; the knowledge pair's definitions, execution, and service-receiver registration; the long-run plugin's store lifecycle; and the `cordis.patch.yml` preset wiring contract |
 | `tests/tracker/` | `host` (Node) | `tracker.js`: markdown parsers (schedule board, tree, daily card), slot derivation, import counts, hostile/truncated input |
 | `tests/client/` | `client` (jsdom) | `src/client/` modules: rendering the unified tree (track/node metadata, links and tag chips), the predefined label views (unfinished / active / frontier / next / today / done / inspiration path pruning), the unified label row (manual tags and predefined labels as one union multi-select, persisted as `labels`), and the brief recompute action, decompose/schedule/context dialogs, the right-rail conversation tab (focus, clear, refresh, paused while hidden, five recent trajectory entries with session titles and open-conversation links, loading/error/empty), the Gantt page work mode (persisted toggle, a row click focuses the task and opens the in-page workbench panel without navigating, ui-session main-binding fallback, close button, edit affordance, failure toast), the Active label and waiting-task activity badges, the Unfinished label (done and cancelled excluded), the unified label row (predefined labels and manual tags in one union multi-select with ancestor paths kept and the selection persisted), and the tag editor in the create/edit dialog, the capture dialog (branch picker, source words, unshaped hint, failure handling) and the unshaped-row chip on todo leaves that carry inspiration but no doneWhen, the inspiration and done-when fields in the create/edit dialog (trimmed submit, prefilled edit, shaping an unshaped idea), the workbench (pinned task view with conversation, markdown description preview and trajectory, execute/decompose entries that queue a prompt through the session scope and open a new window, skills and agent-team states, live status states), the restricted markdown renderer (headings, lists, fenced code, inline formatting, safe-link downgrade, inert raw HTML) and the reusable `Markdown` preview component, the cross-window handoff (selection seed, `window.name` carrier, clearing of the shared fallback by the consuming window, catalog-aware resume), the active-page restore (unload/pagehide capture, deferred selection, stale/unknown/malformed markers, a missing layout service), the page-state restore (versioned `localStorage` record of depth, encoded label selection, collapse, both pane scroll offsets, timeline scale and window anchor, highlighted task, panel task and sub-tab, and work mode; debounced scroll write and pagehide flush; v1/v2/v3 records migrating their filter fields into labels; one-time work-mode key migration; absent, malformed, unknown-version, or blocked storage falling back to the defaults), the session-activity hook, tree/time-axis behavior, Today page with the 该动 section, locale strings, error and empty states |
@@ -341,7 +341,12 @@ the predefined status/perspective views and manual tags into one union label row
 (page-state v4), and adds `?tags=&mode=` filtering to `/api/gantt/tree` and
 `/api/gantt/ready` plus `tags`/`mode` on the MCP `list_ready_tasks` tool.
 The permanent-numbering round adds `tests/store/schema-v12.spec.js` and pins
-slot preservation across insert, delete, re-import, and move. Earlier
+slot preservation across insert, delete, re-import, and move. The waiting round
+adds `tests/store/schema-v13.spec.js`, `tests/store/waiting.spec.js`,
+`tests/store/blocked-reason.spec.js`, and `tests/client/waiting.spec.js`: the v12
+and v2/v7 → v13 rebuilds, the waiting defaults/rollups/`blockedBy`/overdue and
+ready/brief/daily exclusions, the required blocked reason on every write path,
+and the client stats bar, waiting bar, blocking-task chip, and dialog field. Earlier
 daily-brief / clock tests (`tests/store/clock.spec.js`, `tests/store/daily-brief.spec.js`,
 `tests/store/schema-v4.spec.js`, `tests/host/routes-brief.spec.js`,
 `tests/e2e/brief.spec.js`) remain.
@@ -416,11 +421,12 @@ The tree data lives in `tasks`, one row per node, with `kind` marking the layer:
 | `task` | Manually created and decomposed tasks | `''` |
 
 Each row also carries the tracker metadata (`state`, `lane`, `dep`, `done_when`,
-`landing`, `estimate`, `category`, `inspiration`, `links`) and `source`
-(`tracker` | `manual`). A unique index on `(kind, ref)` (where `ref <> ''`) is
+`landing`, `estimate`, `category`, `inspiration`, `links`), its `tags`, the
+blocked reason (`blocked_reason`, required whenever a write makes the task
+`blocked`), and `source` (`tracker` | `manual`). A unique index on `(kind, ref)` (where `ref <> ''`) is
 the import's upsert key. `tracks` and `nodes` stay as import snapshots, and
 `plan_blocks`/`day_plans` remain the time grid. The current schema version is
-**12** (`SCHEMA_VERSION` in `src/host/store/db.js`).
+**13** (`SCHEMA_VERSION` in `src/host/store/db.js`).
 
 The full data-layer table, the v2→v11 history, the per-version upgrade notes,
 and the copy/verify steps for an older database are in
@@ -647,7 +653,7 @@ curl -s -H "Cookie: $COOKIE" "http://127.0.0.1:3080/api/gantt/work/team?sessionI
 Expected: every `today` field is the task-day date (`Asia/Shanghai` unless
 `DSH_GANTT_TZ` says otherwise), not necessarily the host's UTC date. `meta`
 returns `{ok:true, dbPath:"$DSH_HOME/gantt/tasks.db", engine:"node:sqlite",
-schemaVersion:12, kinds:[…], linkTypes:[…], endpoints:[…28 routes…]}`; `seed`
+schemaVersion:13, kinds:[…], linkTypes:[…], endpoints:[…28 routes…]}`; `seed`
 on an empty database inserts 13 demo tasks and returns
 `seeded:true, taskCount:13` plus the snapshot; `tree` returns the
 track roots with their imported children, a `brief` whose `lanes` has one entry

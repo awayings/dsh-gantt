@@ -2,7 +2,7 @@
 
 The SQLite schema ships with the plugin and upgrades in place when the host
 opens the database. `PRAGMA user_version` is the database's version;
-`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (12).
+`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (13).
 A database newer than the build is refused, so the plugin and `gantt-mcp` must
 ship from the same release (the release-tarball contract in
 [deployment.md](deployment.md)).
@@ -39,7 +39,7 @@ that rule.
    present, or run `sqlite3 tasks.db 'PRAGMA wal_checkpoint(TRUNCATE)'` first).
 2. Start the new build / restart `dsh web`. No separate migration command
    exists; opening the store performs it.
-3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `12` and `taskCount`
+3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `13` and `taskCount`
    is unchanged on an additive upgrade. `GET /api/gantt/tree` still has the same
    tree and now carries `dailyBrief`; `GET /api/gantt/brief` computes and caches
    today's report; `GET /api/gantt/trajectory` returns an empty `events` array
@@ -52,7 +52,7 @@ that rule.
 
 ## Version history
 
-Schema version 12 normalizes the `sort_order` slots that permanent point
+Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
 numbers derive from; schema version 11 adds the `dispatch_notices` ledger behind the remote
 completion notice; schema version 10 adds the `knowledge_entries` table behind
 the gantt-long-run preset's knowledge pair; schema version 9 adds the task
@@ -63,6 +63,8 @@ write-back columns `operator_id`, `completed_by_id`, and `report` plus the
 and the `track` trajectory action; version 5 had added the append-only task
 trajectory; version 4 had added the persisted daily brief report; version 3 had
 already unified the plugin's two previous datasets into one working tree.
+
+**v12 → v13 upgrade:** SQLite cannot widen a CHECK constraint in place, so the migration rebuilds both `tasks` (with the `waiting` status and the new `blocked_reason TEXT NOT NULL DEFAULT ''` column) and `dispatch_notices` (status vocabulary `''`/`todo`/`in_progress`/`waiting`/`blocked`/`done`/`cancelled`), copying every column and row and recreating the `(parent_id, sort_order, created_at)` and `(kind, ref)` indexes plus the pending-notice index. Ids are preserved, so the `focus`, `task_events`, `work_sessions`, `knowledge_entries`, and `dispatch_notices` references keep resolving; foreign keys are disabled only for the rebuild, and `PRAGMA foreign_key_check` is empty afterwards. Existing rows read `blocked_reason = ''`: a legacy blocked row is grandfathered (it is still editable, and the next write that makes a task blocked must carry a reason). Because a v2/v6 database passes through the older v7 rebuild first, that rebuild also copies `blocked_reason`, so the v13 copy always finds the column. No status backfill runs.
 
 **v11 → v12 upgrade:** point numbers became permanent slots, derived from
 `sort_order` instead of a sibling index, so the migration rewrites every
@@ -113,7 +115,8 @@ cascade-deleted; re-enabling them leaves `PRAGMA foreign_key_check` empty. The
 migration bumps `PRAGMA user_version` to 7; no status or event backfill runs.
 When the same open continues to v9, the rebuild also copies the three write-back
 columns and the `tags` column added just before it, so a v6 database reaches v9
-intact.
+intact; it also copies `blocked_reason` (defaulting to `''` when a v2 row has no
+such column) so the later v13 rebuild always finds it.
 
 **v5 → v6 upgrade:** the base schema adds `work_sessions` (`task_id` primary
 key with `ON DELETE CASCADE`, unique `session_id`, `created_at`, `updated_at`,

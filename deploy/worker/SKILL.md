@@ -44,7 +44,8 @@ agent id。
 3. 需要一个同级任务：`create_task`，`parentId`（子任务）与 `afterTaskId`（同级
    末尾追加）恰好给一个。
 4. 推进进度：`update_task`，改 `status`、`progress` 或其他可变字段，并用
-   `summary` 说明改了什么。
+   `summary` 说明改了什么。工作已完成、只等验证或等时间点时设 `status: "waiting"`
+   （进度自动 100），不要留在 `in_progress`；waiting 不算逾期，也不该当待办去追。
 5. 收尾：`report_completion`，写清产出了什么、在哪里验证过。
 
 **每轮以恰好一次调用收尾。** 一次任务树写操作（`create_task`、
@@ -59,8 +60,9 @@ agent id。
 - 不要编造 id：只对 server 返回的或人给你的 id 动手；未知 id 会回
   `task ... was not found`，用 `list_ready_tasks` 或按关键词 `search_tasks`
   重新定位即可。
-- 链路不明确：问人；没人能回答时，`update_task` 设 `status: "blocked"`，并在
-  `summary` 里写清阻塞条件。
+- 链路不明确：问人；没人能回答时，`update_task` 设 `status: "blocked"`，并用
+  `blockedReason` 写清卡在什么上（只写 summary 不够，缺 reason 会 400）。
+- 父任务行上的「卡在 …」指出真正卡住它的任务；点号在该行里，直接据此推进。
 - 工具失败会作为 `isError: true` 的内容返回 —— 读它返回的文本。
 - 每次调用保持简短；这个数据库和 Web UI、其他 worker 共用。
 - 读源码先定位：>20KB 的文件不要整读——先 grep 符号、函数或章节标题，再

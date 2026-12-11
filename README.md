@@ -10,7 +10,7 @@
 
 - **层级任务树**：自动 `1` / `1.1` / `1.1.1` 编号；六条导入支线作为树根，Hermes 节点挂在其下，导入的工作直接可见。支持创建、编辑、拆分、移动、删除，也可以在时间轴网格上**拖动条形来移动或缩放任务**。
 - **两种时间刻度**：**周**——28 天，一天一列，月分组表头、周末底纹、今日线，上/下一格移动 14 天；**月**——12 个月，一月一列，年分组表头、按天数比例的列宽，上/下一格移动 3 个月。两种刻度共享同一棵树，切刻度时行不动。
-- **状态与父级汇总**：状态与进度标注在行上；有子任务时，日期与进度读时从子级汇总，父级状态遵循 tracker 规则——父自身的状态胜过更弱的子级派生态。
+- **状态与父级汇总**：状态与进度标注在行上；有子任务时，日期与进度读时从子级汇总，父级状态遵循 tracker 规则——父自身的状态胜过更弱的子级派生态。「等验证」只在剩余未完成子任务全是等验证时上卷；父级阻塞时行上标出真正卡住的任务（卡在 …）。`waiting` 不计逾期。
 - **深度缩放**：三档折叠——全部节点 / 两层 / 一层。
 
 ### 标签行
@@ -120,9 +120,9 @@ DSH_GANTT_DB=/absolute/path/to/tasks.db DSH_GANTT_TZ=Asia/Shanghai dsh web
 
 ### Schema 版本与表角色
 
-Schema 首次激活时创建、打开时原地升级，当前版本 **11**：v9 给 `tasks` 加 `tags` 标签列，v10 加 `knowledge_entries` 知识表，v11 加 `dispatch_notices` 远程完成通知账本；更早的库（v1–v10）在打开时逐步迁上来（迁移与一次性回填见 [docs/schema-migrations.md](docs/schema-migrations.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `blocked` / `done` / `cancelled`；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
+Schema 首次激活时创建、打开时原地升级，当前版本 **13**：v12 把点号固定成 `sort_order` 槽位，v13 给 `tasks` 加 `blocked_reason` 阻塞原因列、把状态词表扩到含 `waiting`（重建 `tasks` 与 `dispatch_notices` 以放宽 CHECK，行与 id 不变）；更早的库（v1–v12）在打开时逐步迁上来（迁移与一次性回填见 [docs/schema-migrations.md](docs/schema-migrations.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `waiting` / `blocked` / `done` / `cancelled`（`waiting` = 等验证/等时间点，进度 100、不算逾期；`blocked` 必须带 `blockedReason`）；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
 
-`tasks` 是唯一工作树：`kind='track'` 的六条导入支线做根、`kind='node'` 的导入 Hermes 节点、`kind='task'` 的手工与拆解任务。每行带 tracker 的 `ref` / `state` / `lane` / `dep` / `done_when` / `landing` / `estimate` / `category` / `inspiration`，插件的 `links` / `tags`，以及外部执行写回列 `operator_id` / `completed_by_id` / `report`；导入行 `(kind, ref)` 唯一，重导即 upsert，撞键 409。
+`tasks` 是唯一工作树：`kind='track'` 的六条导入支线做根、`kind='node'` 的导入 Hermes 节点、`kind='task'` 的手工与拆解任务。每行带 tracker 的 `ref` / `state` / `lane` / `dep` / `done_when` / `landing` / `estimate` / `category` / `inspiration`，插件的 `links` / `tags`，外部执行写回列 `operator_id` / `completed_by_id` / `report`，以及阻塞原因 `blocked_reason`；导入行 `(kind, ref)` 唯一，重导即 upsert，撞键 409。
 
 | 表 | 角色 |
 | --- | --- |
@@ -149,12 +149,13 @@ erDiagram
         TEXT parent_id FK "自引用·级联删除"
         TEXT kind "track | node | task"
         TEXT ref "外部稳定键·(kind,ref) 唯一"
-        TEXT status "todo|in_progress|blocked|done|cancelled"
+        TEXT status "todo|in_progress|waiting|blocked|done|cancelled"
         INTEGER progress "0-100·父级读时汇总"
         TEXT dep "前置节点 id·逻辑引用"
         TEXT operator_id "执行 Agent·逻辑引用 agents"
         TEXT completed_by_id "完成者·逻辑引用 agents"
         TEXT report "外部完成写回"
+        TEXT blocked_reason "阻塞原因·blocked 时必填"
     }
     tracks {
         TEXT id PK
@@ -223,7 +224,7 @@ erDiagram
 
 ### 汇总规则与已知限制
 
-层级编号、统计、前沿/next、上下文 markdown 都是**读时派生**，从不落库；编号来自任务在同级里的固定槽位（`sort_order`），创建或移动时定下，插入、删除、重新导入都不改变已有编号。父级 rollup 是缓存：父自身的 tracker 状态决定未完成时读「进行」还是「卡住」；已知限制——失去最后一个子任务的父级保留最后一次汇总值（见 [docs/compatibility.md](docs/compatibility.md)）。父级字段不从 UI 直接编辑。
+层级编号、统计、前沿/next、上下文 markdown 都是**读时派生**，从不落库；编号来自任务在同级里的固定槽位（`sort_order`），创建或移动时定下，插入、删除、重新导入都不改变已有编号。父级 rollup 是缓存：父自身的 tracker 状态决定未完成时读「进行」还是「卡住」，剩余未完成子任务全为「等验证」时读「等验证」，阻塞分支会指明卡在哪个任务；已知限制——失去最后一个子任务的父级保留最后一次汇总值（见 [docs/compatibility.md](docs/compatibility.md)）。父级字段不从 UI 直接编辑。
 
 ### 简报快照
 
@@ -246,7 +247,7 @@ host 插件在 tools 服务上为**每个会话**注册六个助手工具；写�
 | `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；未聚焦时回第一层概览（每条支线连同子任务数与进行中/逾期统计），传 `id` 按父任务逐层下钻。树未变只回一行提示。拆解或回答任务问题前先调用 |
 | `gantt_create_task` | 在聚焦任务的同级末尾追加节点（编号是该任务的固定槽位）；建议带可验证的完成标准 `doneWhen` |
 | `gantt_decompose` | 把聚焦任务拆成子任务写进树；每个子任务必须带可验证 `doneWhen`；单次最多 100 个，层级不设上限 |
-| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次 |
+| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason` |
 | `gantt_track` | 本轮没有任务树写入时的收尾轨迹关联：`summary` 写清本轮做了什么 |
 | `gantt_capture` | 未定型灵感捕捉：在支线或任务下建子任务，不写完成标准、不排期，灵感原话进 `inspiration` 字段，之后由人定型；与 `gantt_create_task` 的分工是「先落账后定型」vs「已定型」 |
 

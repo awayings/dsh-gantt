@@ -45,6 +45,7 @@ focus — DSH then materializes no snapshot. With a focus it emits:
 - 描述：{description}            ← omitted entirely when empty
 - 层级：第 {depth} 层
 - 状态：{status}
+- 卡在 {number}：{title}（{reason}）   ← only when blockedBy is set
 - 完成标准：{doneWhen | （未填写）}
 - 直接子任务：... | 无
 ## 任务轨迹（会话与轮次）
@@ -64,7 +65,8 @@ focused row with `当前聚焦`; it is built by walking `parentId` up to the roo
 | 标题 | `focus.title` | as stored |
 | 描述 | `focus.description` | omitted when empty; a multi-line value continues under the item with two leading spaces per line |
 | 层级 | `depthOf(tasks, focus.id)` | root counts as depth 1 |
-| 状态 | `focus.status` | `STATUS_LABELS`; unknown vocabulary falls back to the raw value |
+| 状态 | `focus.status` | `STATUS_LABELS` (`waiting` reads 等验证); unknown vocabulary falls back to the raw value |
+| 卡在 … | `focus.blockedBy` | omitted when null; a blocked leaf names itself, a rolled-up blocked parent names the blocking leaf; an empty reason omits the brackets |
 | 完成标准 | `focus.doneWhen` | `（未填写）` when empty |
 | 直接子任务 | `focus.children` | one indented row per child with its `ref`/number, title, and optional `doneWhen` |
 
@@ -124,9 +126,10 @@ in `src/host/tree/task-context.js`. It reuses the same `renderFocusChain`,
 focus detail also appears here.
 
 The output starts with `# 任务上下文：{ref|number} {title}（{kind}）`, then one
-line per populated field (status, progress, operator, completer, description,
-doneWhen, dates, category, estimate, landing, inspiration, dependency, and the
-link list; empty optional fields add no line). It continues with:
+line per populated field (status, progress, the `卡在 …` line for a blocked
+task, operator, completer, description, doneWhen, dates, category, estimate,
+landing, inspiration, dependency, and the link list; empty optional fields add no
+line). It continues with:
 
 ```
 ## 任务链路（从支线根到当前任务）

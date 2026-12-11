@@ -319,7 +319,7 @@ describe('tree rendering', () => {
     expect(qa(view.container, '.gantt-bar')).toHaveLength(5)
     expect(text(row(view.container, '1.1 Write spec'), '.gantt-bar-label')).toBe('Write spec')
 
-    expect(qa(view.container, '.gantt-stat b').map(element => element.textContent)).toEqual(['6', '2', '1', '1'])
+    expect(qa(view.container, '.gantt-stat b').map(element => element.textContent)).toEqual(['6', '2', '0', '1', '1'])
     expect(text(view.container, '.gantt-stat-progress')).toContain('Completion 45%')
   })
 
