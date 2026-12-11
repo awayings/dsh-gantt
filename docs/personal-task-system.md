@@ -300,7 +300,7 @@ What the plugin enforces and what it leaves to discipline:
 | --- | --- |
 | Title and `doneWhen` required in the dialog | A/B classification |
 | At most 100 children per decomposition; one transaction | Step size ≤30 minutes |
-| Depth cap of 4 levels | Slot class ↔ day kind matching |
+| Permanent point numbers (a slot is never reused) | Slot class ↔ day kind matching |
 | Real calendar dates, status vocabulary, progress bounds | At most 1 P0 + 1-2 P1/P2 per evening |
 | Plan block needs a real `date` | The 21:00-22:00 rotation and its reason |
 

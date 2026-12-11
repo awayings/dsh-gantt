@@ -90,7 +90,10 @@ share the `agents` table. The plugin itself never calls a model.
 - **Title** is trimmed and whitespace-collapsed, 1–200 characters.
 - **Description** is an optional string of at most 4000 characters; absent or
   `null` becomes `''`.
-- **Numbers** (`1`, `1.1`, …) are derived from sibling order at read time.
+- **Numbers** (`1`, `1.1`, …) are derived at read time from each task's
+  permanent `sortOrder` slot under its parent (`sortOrder + 1`). A slot is
+  assigned when the task is created or moved and is never revised by a sibling
+  insert or delete; a deleted slot stays empty.
 - **Rollups**: when a task has children, its `startDate`/`endDate` cover them
   and `progress` is the mean of the children's progress; cancelled children are
   ignored, and a parent whose children are all cancelled reads `cancelled` with
