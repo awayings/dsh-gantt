@@ -37,7 +37,7 @@ export function assertHttpBinding(host, token) {
  */
 export const MCP_INSTRUCTIONS = `dsh-gantt is a shared task and context store: conversations and turns gain time and relation dimensions in a Gantt tree. This server is pull-only — nothing is dispatched to you.
 
-Start once with register_agent: the name is your stable identity (re-registering the same name returns the same id), and passing agentName on later calls attributes every write to you. Registration doubles as your dispatch contract: to receive tasks remotely, put \`ssh://user@host\` (or an ssh alias) in endpoint and two single-line fields in details — \`capabilities:\` (what you can do) and \`dispatch:\` (the headless command that starts one run of you; the task brief arrives on that command's stdin, or inline where the command writes {prompt}). Call get_worker_guide for the exact format. Then: get_tree_overview when you have no keyword — the whole tree in two levels, parentId drills one level deeper per call; search_tasks {q} when you know a concept but not its point number — it matches title, description, and doneWhen across every track and depth, done work included, and each hit carries its number and ancestor chain; list_ready_tasks (tag=ready, optional tags list + mode=any|and) to find work; get_task_context before decomposing, updating, or answering anything about a task, because a task only makes sense inside its ancestor chain; create_task / decompose_task / update_task write straight into the shared tree (every child needs a verifiable doneWhen); track_task records a round that wrote no task tree; report_completion closes a task with evidence. taskId accepts the internal id, a point number such as 1.8.1, or a ref.
+Start once with register_agent: the name is your stable identity (re-registering the same name returns the same id), and passing agentName on later calls attributes every write to you. Registration doubles as your dispatch contract: to receive tasks remotely, put \`ssh://user@host\` (or an ssh alias) in endpoint and two single-line fields in details — \`capabilities:\` (what you can do) and \`dispatch:\` (the headless command that starts one run of you; the task brief arrives on that command's stdin, or inline where the command writes {prompt}). Call get_worker_guide for the exact format. Then: get_tree_overview when you have no keyword — the whole tree in two levels, parentId drills one level deeper per call; search_tasks {q} when you know a concept but not its point number — it matches title, description, and doneWhen across every track and depth, done work included, and each hit carries its number and ancestor chain; list_ready_tasks (tag=ready, optional tags list + mode=any|and) to find work; get_task_context before decomposing, updating, or answering anything about a task, because a task only makes sense inside its ancestor chain; create_task / decompose_task / update_task write straight into the shared tree (every child needs a verifiable doneWhen; blocked needs a reason); track_task records a round that wrote no task tree; report_completion closes a task with evidence. taskId accepts the internal id, a point number such as 1.8.1, or a ref.
 
 Finish every round with exactly one write or one track. Never invent a task id: if a reference is ambiguous, read the context again or ask a human. When you commit code for the task you are working, end the commit subject with its point number, e.g. \`feat(today): keep the plan row bold (1.8.1)\`. Read large files in offset/limit windows, never whole. Call get_worker_guide for the full playbook.`
 
@@ -64,13 +64,17 @@ pulling from it; nothing is ever pushed to you.
    parentId to drill one level deeper per call until you reach the task.
 3. get_task_context {taskId} — always before writing. The chain, the detail, and
    the completion report are the context a decomposition needs; a title alone is
-   never enough.
+   never enough. A rolled-up blocked branch names the task it is stuck on
+   (卡在 …), so you know what to push instead of only that something is stuck.
 4. Work. When the task turns out to be too large, decompose_task {parentId,
    children:[{title, doneWhen, ...}]} — one to one hundred children, no depth
    limit, and every child is verifiable only if doneWhen says how to prove it.
    Children inherit the parent's date range unless you pass planDate or dates.
 5. update_task to move status/progress while you work — do not sit on a task
-   without writing it. status "blocked" needs the condition in summary.
+   without writing it. status "blocked" needs blockedReason: the concrete
+   condition, what the task is stuck on. status "waiting" means the work is
+   done and only awaiting verification or a scheduled moment: it is not
+   overdue and must not be chased as pending.
 6. report_completion {taskId, report, status?} when the task is done: report is
    the evidence (what was produced, where it was verified). It writes the
    completer, the report, the status, and one complete event.
@@ -145,7 +149,8 @@ does, grep for the relevant symbol or ask.
   number is the only handle that ties the commit back to the tree a human is
   watching, so a bare subject loses that link.
 - A task that blocks a human decision is status "blocked" with the concrete
-  condition in summary, not a silent stop.
+  condition in blockedReason, not a silent stop. A branch whose only remaining
+  work waits for verification reads "waiting", not "in_progress".
 - Cancelling (status "cancelled") drops the task from the parent rollup; do it
   only when the task is genuinely obsolete.
 
@@ -262,7 +267,8 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
         description: { type: 'string', description: 'Optional detail (plain text or markdown, max 4000 characters).' },
         inspiration: { type: 'string', description: 'Optional source of inspiration, kept verbatim. A new todo with this and no doneWhen renders as an unshaped idea until shaped.' },
         category: { type: 'string', description: 'Optional category.' },
-        status: { type: 'string', enum: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], description: 'Defaults to todo.' },
+        status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: 'Defaults to todo. A blocked status also needs blockedReason.' },
+        blockedReason: { type: 'string', description: 'Required when status is blocked: what the task is stuck on, at most 500 characters. Cleared when the task leaves blocked.' },
         startDate: { type: 'string', description: 'Optional YYYY-MM-DD; defaults to the later of today and the parent task\'s start date.' },
         endDate: { type: 'string', description: 'Optional YYYY-MM-DD; defaults to the start date plus three days.' },
         agentName: { type: 'string', description: 'Your registered agent name, recorded as the operator.' },
@@ -293,7 +299,8 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
               category: { type: 'string', description: 'Optional category.' },
               landing: { type: 'string', description: 'Optional landing point.' },
               inspiration: { type: 'string', description: 'Optional source of inspiration.' },
-              status: { type: 'string', enum: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], description: 'Defaults to todo.' },
+              status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: 'Defaults to todo. A blocked status also needs blockedReason.' },
+              blockedReason: { type: 'string', description: 'Required when status is blocked: what the child is stuck on, at most 500 characters.' },
             },
             required: ['title', 'doneWhen'],
           },
@@ -317,7 +324,8 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
         title: { type: 'string' },
         description: { type: 'string' },
         doneWhen: { type: 'string' },
-        status: { type: 'string', enum: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'] },
+        status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'] },
+        blockedReason: { type: 'string', description: 'Required when status becomes blocked; what the task is stuck on, at most 500 characters. Cleared when the task leaves blocked.' },
         progress: { type: 'integer', minimum: 0, maximum: 100 },
         startDate: { type: 'string', description: 'YYYY-MM-DD.' },
         endDate: { type: 'string', description: 'YYYY-MM-DD.' },
@@ -354,7 +362,8 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
         agentId: { type: 'string', description: 'Registered agent id reporting the completion.' },
         agentName: { type: 'string', description: 'Registered agent name; an alternative to agentId.' },
         report: { type: 'string', description: 'What was produced and where it was verified; 1-4000 characters.' },
-        status: { type: 'string', enum: ['todo', 'in_progress', 'blocked', 'done', 'cancelled'], description: 'Defaults to done.' },
+        status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: 'Defaults to done. A blocked status also needs blockedReason.' },
+        blockedReason: { type: 'string', description: 'Required when the reported status is blocked: what the task is stuck on, at most 500 characters.' },
         progress: { type: 'integer', minimum: 0, maximum: 100 },
         session: { type: 'string', description: 'Optional id of your own conversation or run, recorded in the trajectory.' },
       },
@@ -464,6 +473,7 @@ function createTask(store, args, agent) {
     inspiration: args.inspiration,
     category: args.category,
     status: args.status,
+    blockedReason: args.blockedReason,
     startDate: args.startDate,
     endDate: args.endDate,
     operatorId: agent === null ? undefined : agent.id,
@@ -535,7 +545,7 @@ function callTool(store, name, args) {
     const taskId = resolveTaskId(store, args.taskId)
     /** @type {Record<string, unknown>} */
     const patch = {}
-    for (const field of ['title', 'description', 'doneWhen', 'status', 'progress', 'startDate', 'endDate']) {
+    for (const field of ['title', 'description', 'doneWhen', 'status', 'progress', 'startDate', 'endDate', 'blockedReason']) {
       if (args[field] !== undefined) patch[field] = args[field]
     }
     if (Object.keys(patch).length === 0) throw new GanttError('nothing to update')
@@ -580,6 +590,7 @@ function callTool(store, name, args) {
         report: args.report,
         status: args.status,
         progress: args.progress,
+        blockedReason: args.blockedReason,
         session: sessionKey(args, agent),
       }),
     }

@@ -521,7 +521,7 @@ describe('write tools', () => {
   })
 
   it('completes the armed dispatch notice on a completion report', () => {
-    const agent = registerWorker('remote')
+    const agent = store.registerAgent({ name: 'remote', type: 'ai-agent' })
     const task = store.create({ title: 'Task' })
     armDispatchNotice(store, task.id, 'session-dispatch')
     const value = toolJson(call('report_completion', {
@@ -534,7 +534,7 @@ describe('write tools', () => {
   })
 
   it('completes the armed notice when update_task lands a notice status', () => {
-    const agent = registerWorker('remote')
+    const agent = store.registerAgent({ name: 'remote', type: 'ai-agent' })
     const done = store.create({ title: 'Done case' })
     armDispatchNotice(store, done.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: done.id, status: 'done', summary: 'shipped', agentName: agent.name }))
@@ -542,18 +542,21 @@ describe('write tools', () => {
     const derived = store.create({ title: 'Derived case' })
     armDispatchNotice(store, derived.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: derived.id, progress: 100, agentName: agent.name }))
+    const blocked = store.create({ title: 'Blocked case' })
+    armDispatchNotice(store, blocked.id, 'session-dispatch')
+    toolJson(call('update_task', { taskId: blocked.id, status: 'blocked', blockedReason: 'needs a decision', summary: 'needs a decision', agentName: agent.name }))
     const cancelled = store.create({ title: 'Cancelled case' })
     armDispatchNotice(store, cancelled.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: cancelled.id, status: 'cancelled', agentName: agent.name }))
     const pending = pendingDispatchNotices(store)
     expect(pending.map(notice => [notice.taskId, notice.status])).toEqual([
-      [done.id, 'done'], [derived.id, 'done'], [cancelled.id, 'cancelled'],
+      [done.id, 'done'], [derived.id, 'done'], [blocked.id, 'blocked'], [cancelled.id, 'cancelled'],
     ])
     expect(pending.every(notice => notice.agentName === 'remote' && notice.sessionId === 'session-dispatch')).toBe(true)
   })
 
   it('leaves the armed notice untouched for silent statuses and unarmed tasks', () => {
-    const agent = registerWorker('remote')
+    const agent = store.registerAgent({ name: 'remote', type: 'ai-agent' })
     const started = store.create({ title: 'Started case' })
     armDispatchNotice(store, started.id, 'session-dispatch')
     toolJson(call('update_task', { taskId: started.id, status: 'in_progress', agentName: agent.name }))
@@ -614,5 +617,56 @@ describe('HTTP binding guard', () => {
   it('accepts a network bind once a token is configured', () => {
     expect(() => assertHttpBinding('0.0.0.0', 's3cret')).not.toThrow()
     expect(() => assertHttpBinding('127.0.0.1', 's3cret')).not.toThrow()
+  })
+})
+
+describe('waiting and blocked reasons over MCP', () => {
+  const call = args => rpc({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name: 'update_task', arguments: args },
+  })
+
+  it('requires blockedReason when a remote write blocks a task', () => {
+    const agent = store.registerAgent({ name: 'remote', type: 'ai-agent' })
+    const task = store.create({ title: 'Task' })
+    const denied = call({ taskId: task.id, status: 'blocked', agentName: agent.name })
+    expect(denied.result.isError).toBe(true)
+    expect(denied.result.content[0].text).toBe('a blocked task needs a blockedReason: what is it stuck on?')
+    const allowed = toolJson(call({ taskId: task.id, status: 'blocked', blockedReason: ' upstream down ', agentName: agent.name }))
+    expect(allowed.task.blockedReason).toBe('upstream down')
+    expect(store.getRow(task.id).blockedReason).toBe('upstream down')
+  })
+
+  it('accepts waiting without waking the dispatcher', () => {
+    const agent = store.registerAgent({ name: 'remote', type: 'ai-agent' })
+    const task = store.create({ title: 'Task' })
+    armDispatchNotice(store, task.id, 'session-dispatch')
+    const value = toolJson(call({ taskId: task.id, status: 'waiting', agentName: agent.name }))
+    expect(value.task.status).toBe('waiting')
+    expect(value.task.progress).toBe(100)
+    // waiting is not a notice status: the dispatching conversation stays silent.
+    expect(pendingDispatchNotices(store)).toEqual([])
+  })
+
+  it('exposes waiting and blockedReason in every write schema', () => {
+    const byName = new Map(MCP_TOOLS.map(tool => [tool.name, tool]))
+    const statusTools = ['create_task', 'update_task', 'report_completion']
+    for (const name of statusTools) {
+      const schema = /** @type {any} */ (byName.get(name).inputSchema)
+      expect(schema.properties.status.enum).toEqual(['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'])
+      expect(schema.properties.blockedReason.type).toBe('string')
+    }
+    const decompose = /** @type {any} */ (byName.get('decompose_task').inputSchema)
+    expect(decompose.properties.children.items.properties.status.enum).toContain('waiting')
+    expect(decompose.properties.children.items.properties.blockedReason.type).toBe('string')
+  })
+
+  it('documents the waiting and blocked-reason contract', () => {
+    expect(WORKER_GUIDE).toContain('blockedReason')
+    expect(WORKER_GUIDE).toContain('waiting')
+    expect(WORKER_GUIDE).toContain('卡在')
+    expect(MCP_INSTRUCTIONS).toContain('blocked needs a reason')
   })
 })

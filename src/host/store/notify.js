@@ -68,7 +68,7 @@ export function armDispatchNotice(store, taskId, sessionId) {
  */
 export function completeDispatchNotice(store, taskId, input) {
   const task = store.requireRow(taskId)
-  const status = oneOf(input.status, 'status', ['todo', 'in_progress', 'blocked', 'done', 'cancelled'])
+  const status = oneOf(input.status, 'status', ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'])
   const agentName = input.agentName === undefined || input.agentName === null ? '' : String(input.agentName).slice(0, 100)
   const row = /** @type {DispatchNotice | undefined} */ (store.db.prepare(
     `${NOTICE_SELECT} WHERE task_id = ? AND status = '' AND delivered_at IS NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`,

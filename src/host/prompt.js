@@ -37,7 +37,8 @@ export const PROTOCOL_SECTION = `## 甘特图任务协议
 - 任务已直接完成：\`gantt_update_task\` 把 status 设为 \`done\`（progress 自动 100），\`summary\` 记录产出了什么、在哪里验证。
 - 只完成了一部分：\`gantt_update_task\` 把已完成部分更新为 \`in_progress\` 与相应进度，并用 \`summary\` 说明已完成什么；剩余工作必须用 \`gantt_decompose\` 拆成可独立验证的子任务，不要留下模糊的“剩余工作”。
 - 纯任务拆解（本轮不动手实施）：不要改状态，只调用 \`gantt_decompose\` 创建子任务。
-- 任务被阻塞：\`gantt_update_task\` 设为 \`blocked\`，并在 \`summary\` 写明阻塞条件。
+- 任务被阻塞：\`gantt_update_task\` 设为 \`blocked\`，并在同一次写入里用 \`blockedReason\` 写明卡在什么上（只写 summary 不够）。
+- 工作已完成、等验证或等时间点：\`gantt_update_task\` 把 status 设为 \`waiting\`（progress 自动 100），不要留在 in_progress；waiting 不算逾期，也不该被当作待办去追。
 
 收尾回复用点号编号（如 1.2.1）引用任务，说明状态变化与新增子任务；需要回看历史时使用 \`gantt_context\` 里的任务轨迹（会话 id + 轮次）。`
 

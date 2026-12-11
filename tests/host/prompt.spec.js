@@ -77,6 +77,8 @@ describe('task protocol section', () => {
     expect(PROTOCOL_SECTION).toContain('status 设为 `done`')
     expect(PROTOCOL_SECTION).toContain('gantt_decompose` 拆成可独立验证的子任务')
     expect(PROTOCOL_SECTION).toContain('`blocked`')
+    expect(PROTOCOL_SECTION).toContain('blockedReason')
+    expect(PROTOCOL_SECTION).toContain('`waiting`')
   })
 })
 

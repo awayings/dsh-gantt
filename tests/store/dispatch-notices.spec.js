@@ -84,7 +84,7 @@ describe('completeDispatchNotice', () => {
     armDispatchNotice(store, task.id, 'session-a')
     expectGanttError(
       () => completeDispatchNotice(store, task.id, { status: 'paused' }),
-      'status must be one of todo, in_progress, blocked, done, cancelled',
+      'status must be one of todo, in_progress, waiting, blocked, done, cancelled',
     )
   })
 

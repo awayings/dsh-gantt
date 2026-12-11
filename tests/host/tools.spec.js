@@ -579,3 +579,53 @@ describe('gantt_capture', () => {
     await expectToolError(capture.execute({ title: 'X', inspiration: 'W' }, {}), 'id is required when this conversation has no focused task', 400)
   })
 })
+
+describe('waiting and blocked reasons through the assistant tools', () => {
+  it('requires blockedReason when gantt_update_task blocks a task', async () => {
+    const { task } = focusTask()
+    const update = tool(toolDefinitions(store), TOOL_NAMES.update)
+    await expectToolError(
+      update.execute({ id: task.id, status: 'blocked' }, {}),
+      'a blocked task needs a blockedReason: what is it stuck on?',
+    )
+    const value = /** @type {any} */ (await update.execute({ id: task.id, status: 'blocked', blockedReason: ' waiting on review ' }, {}))
+    expect(value.message).toContain('阻塞')
+    expect(store.getNode(task.id)?.blockedReason).toBe('waiting on review')
+  })
+
+  it('moves a task to waiting, which reads 等验证 and full progress', async () => {
+    const { task } = focusTask()
+    const update = tool(toolDefinitions(store), TOOL_NAMES.update)
+    const value = /** @type {any} */ (await update.execute({ id: task.id, status: 'waiting' }, {}))
+    expect(value.message).toContain('等验证')
+    expect(store.getNode(task.id)?.status).toBe('waiting')
+    expect(store.getNode(task.id)?.progress).toBe(100)
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const created = /** @type {any} */ (await create.execute({ id: task.id, title: 'Await', status: 'waiting' }, {}))
+    expect(created.ok).toBe(true)
+    expect(store.listRows().find(row => row.title === 'Await').status).toBe('waiting')
+  })
+
+  it('accepts a blockedReason on a decomposed child', async () => {
+    const { task } = focusTask()
+    const decompose = tool(toolDefinitions(store), TOOL_NAMES.decompose)
+    const value = /** @type {any} */ (await decompose.execute({
+      id: task.id,
+      children: [{ title: 'Stuck', doneWhen: 'unblocked', status: 'blocked', blockedReason: 'lawyer' }],
+    }, {}))
+    expect(value.ok).toBe(true)
+    expect(store.listRows().find(row => row.title === 'Stuck').blockedReason).toBe('lawyer')
+  })
+
+  it('declares waiting and blockedReason in the write schemas', () => {
+    const byName = new Map(toolDefinitions(store).map(entry => [entry.name, entry]))
+    for (const name of [TOOL_NAMES.update, TOOL_NAMES.createTask]) {
+      const schema = /** @type {any} */ (byName.get(name).parameters)
+      expect(schema.properties.status.enum).toEqual(['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'])
+      expect(schema.properties.blockedReason.type).toBe('string')
+    }
+    const decompose = /** @type {any} */ (byName.get(TOOL_NAMES.decompose).parameters)
+    expect(decompose.properties.children.items.properties.status.enum).toContain('waiting')
+    expect(decompose.properties.children.items.properties.blockedReason).toBeTruthy()
+  })
+})
