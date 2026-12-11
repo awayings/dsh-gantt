@@ -162,7 +162,7 @@ Steps 1-2 happen once per worker, 3-8 once per task, and step 9 closes a round.
    with `parentId` and 1-100 children, each with a verifiable `doneWhen`;
    `planDate` seeds child dates and `summary` explains the split.
 7. **Add a peer when you need one.** `create_task` with exactly one of
-   `parentId` (new child) or `afterTaskId` (next sibling).
+   `parentId` (new child) or `afterTaskId` (append a new last sibling under that task).
 8. **Write progress back.** `update_task` with any of `status`, `progress`,
    `description`, `doneWhen`, or dates, plus a `summary` naming what changed.
 9. **Close the round.** `report_completion` when a task finished, `track_task`

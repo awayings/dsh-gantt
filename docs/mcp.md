@@ -149,7 +149,7 @@ as text; they never crash the server.
 | `search_tasks` | Locate tasks by keyword across the whole tree, done work included |
 | `get_tree_overview` | Read the whole tree in two levels, or drill one level under a parent |
 | `get_task_context` | Read one task's stable markdown context |
-| `create_task` | Create a child task, or the next sibling of a task |
+| `create_task` | Create a child task, or append a new last sibling of a task |
 | `decompose_task` | Split one task into 1–100 child tasks |
 | `update_task` | Update status, progress, title, description, doneWhen, or dates |
 | `track_task` | Record a round against a task without writing the tree |
@@ -371,7 +371,7 @@ newest recorded events. Unknown ids are `isError` text `task … was not found`.
 | --- | --- | --- |
 | `title` | yes | 1–200 characters |
 | `parentId` | one of | Parent task; creates a child |
-| `afterTaskId` | one of | Reference task; creates the next sibling |
+| `afterTaskId` | one of | Reference task; appends a new last sibling under its parent |
 | `doneWhen` | no | Verifiable completion standard; filling it shapes a captured idea |
 | `description` | no | At most 4000 characters |
 | `inspiration` | no | Source of the idea, kept verbatim; a new todo with this and no doneWhen renders unshaped |
@@ -381,9 +381,11 @@ newest recorded events. Unknown ids are `isError` text `task … was not found`.
 | `agentName` | no | Registered agent recorded as `operatorId` when the task has none |
 | `session` | no | The worker's own conversation/run id, recorded in the trajectory |
 
-Exactly one of `parentId` / `afterTaskId` is required. A child insert records a
-`create` event; a sibling insert also records a `track` event on the reference
-task, exactly like the in-process `gantt_create_task` tool. Returns
+Exactly one of `parentId` / `afterTaskId` is required. A sibling append takes
+the last slot under that parent and leaves every existing number untouched. A
+child insert records a `create` event; a sibling append also records a `track`
+event on the reference task, exactly like the in-process `gantt_create_task`
+tool. Returns
 `{ "ok": true, "task": { … } }`.
 
 ### `decompose_task`

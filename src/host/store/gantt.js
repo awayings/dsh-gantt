@@ -82,7 +82,9 @@ const MAX_EVENT_REPORT = 200
 
 /**
  * SQLite-backed task store. Hierarchical numbers and rollups are derived at
- * read time, so writes never maintain them.
+ * read time, so writes never maintain them. A task's number comes from its
+ * `sort_order` slot under its parent, which is assigned once (create, move) and
+ * never revised by a sibling insert or delete.
  */
 export class GanttStore {
   /** @param {string} [file] */
@@ -337,8 +339,8 @@ export class GanttStore {
     }
   }
 
-  /** Create a task as the immediate next sibling of `referenceId`: same parent,
-   * inserted right after the reference, with later siblings shifted down. The
+  /** Create a task appended as the last sibling of `referenceId`: same parent,
+   * last slot under it, existing siblings untouched and never renumbered. The
    * reference task records a `track` event when the origin carries a session.
    * @param {string} referenceId @param {TaskInput} [input] @param {TaskOrigin} [origin]
    * @returns {TaskNode} */
@@ -348,11 +350,9 @@ export class GanttStore {
     const fields = this.normalizeCreateFields(input, parentId === null ? null : this.requireRow(parentId).startDate)
     const referenceLabel = taskLabel(/** @type {TaskNode} */ (this.getNode(reference.id)))
     const id = this.transaction(() => {
-      const sortOrder = reference.sortOrder + 1
-      this.db.prepare('UPDATE tasks SET sort_order = sort_order + 1 WHERE parent_id IS ? AND sort_order >= ?').run(parentId, sortOrder)
-      const created = this.insertTask({ parentId, ...fields, sortOrder, kind: 'task', ref: '', state: '', source: 'manual' })
+      const created = this.insertTask({ parentId, ...fields, sortOrder: this.nextSortOrder(parentId), kind: 'task', ref: '', state: '', source: 'manual' })
       this.recomputeAncestors(parentId)
-      this.recordOrigin(created, 'create', origin, `在 ${referenceLabel} 后创建`)
+      this.recordOrigin(created, 'create', origin, `在 ${referenceLabel} 同级末尾创建`)
       const sessionId = origin === undefined ? '' : textValue(origin.sessionId)
       if (origin !== undefined && sessionId !== '') {
         this.recordTrack({
@@ -367,7 +367,10 @@ export class GanttStore {
     return /** @type {TaskNode} */ (this.getNode(id))
   }
 
-  /** @param {string} id @param {TaskPatch} [patch] @param {TaskOrigin} [origin] @returns {TaskNode | null} */
+  /** Update one task's fields. A parent change appends the task as the last
+   * sibling under its new parent — numbers are permanent slots, so only the
+   * moved subtree takes new numbers and nothing else is renumbered.
+   * @param {string} id @param {TaskPatch} [patch] @param {TaskOrigin} [origin] @returns {TaskNode | null} */
   update(id, patch = {}, origin) {
     const row = this.requireRow(id)
     const next = { ...row }

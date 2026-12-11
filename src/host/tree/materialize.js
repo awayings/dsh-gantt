@@ -40,6 +40,7 @@ import { compareDotIds } from './refs.js'
  * @property {string} state
  * @property {TaskStatus} status
  * @property {number} progress
+ * @property {number} sortOrder
  * @property {TaskLink[]} links
  * @property {string | null} parentId
  * @property {string} source
@@ -71,6 +72,7 @@ import { compareDotIds } from './refs.js'
  */
 
 /** @typedef {MaterializedTask & { id: string }} MaterializedUpdate */
+/** A draft before its permanent sibling slot is assigned. @typedef {Omit<MaterializedTask, 'sortOrder'>} MaterializedDraft */
 
 /**
  * The three deltas one materialisation pass produces.
@@ -79,6 +81,11 @@ import { compareDotIds } from './refs.js'
  * @property {MaterializedUpdate[]} updates
  * @property {string[]} deletes
  */
+
+/** Sibling-group key for root-level rows (no parent). */
+const ROOT_GROUP = '\u0000root'
+/** Per-ref sibling-group prefix for a parent that this import creates. */
+const NEW_GROUP_PREFIX = 'ref\u0000'
 
 const DONE_STATES = ['已过', '已完成', '完成', '撤销']
 const PROGRESS_STATES = ['进行', '进行中', '在做']
@@ -175,10 +182,10 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
   /** @type {Map<string, { startDate: string, endDate: string }[]>} */
   const datesByTrack = new Map()
 
-  /** @type {MaterializedTask[]} */
+  /** @type {MaterializedDraft[]} */
   const nodeDrafts = []
   const sortedNodes = nodes.slice().sort((left, right) => compareDotIds(left.id, right.id))
-  sortedNodes.forEach((node, index) => {
+  sortedNodes.forEach((node) => {
     const startDate = node.startDate ?? today
     const endDate = node.endDate ?? (startDate <= today ? today : startDate)
     const trackId = text(node.trackId)
@@ -205,14 +212,13 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
       links: [],
       source: 'tracker',
       parentRef: parentRefFor(node.id, nodeIds, trackIds),
-      sortOrder: index,
       startDate,
       endDate,
     })
   })
 
-  /** @type {MaterializedTask[]} */
-  const trackDrafts = tracks.map((track, index) => {
+  /** @type {MaterializedDraft[]} */
+  const trackDrafts = tracks.map((track) => {
     const members = datesByTrack.get(track.id) ?? []
     const startDate = members.length === 0
       ? today
@@ -240,7 +246,6 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
       links: [],
       source: 'tracker',
       parentRef: null,
-      sortOrder: track.sortOrder ?? index,
       startDate,
       endDate,
     }
@@ -251,17 +256,51 @@ export function materializeTracker({ tracks, nodes, existing, today }) {
   /** @type {MaterializedUpdate[]} */
   const updates = []
   const currentKeys = new Set()
+  // Permanent slots: an existing row keeps its `sortOrder` unless the import
+  // moves it to a new parent; a genuinely new row takes the next slot after its
+  // parent's current children. A re-import therefore never renumbers a row the
+  // user can already see.
+  const existingById = new Map(existing.map(row => [row.id, row]))
+  const idByRef = new Map(existing.filter(row => row.ref !== '').map(row => [row.ref, row.id]))
+  /** @type {Map<string, number>} */
+  const nextSlotByGroup = new Map()
+  /** @param {string} group @param {number} slot */
+  function reserve(group, slot) {
+    const next = nextSlotByGroup.get(group)
+    if (next === undefined || slot >= next) nextSlotByGroup.set(group, slot + 1)
+  }
+  for (const row of existing) reserve(row.parentId === null ? ROOT_GROUP : row.parentId, row.sortOrder)
+  /** @param {string} group @returns {number} */
+  function takeSlot(group) {
+    const slot = nextSlotByGroup.get(group) ?? 0
+    nextSlotByGroup.set(group, slot + 1)
+    return slot
+  }
+  /** The sibling group a draft lands in: an existing parent's id, a new
+   * parent's ref, or the root. @param {string | null} parentRef @returns {string} */
+  function groupOf(parentRef) {
+    if (parentRef === null) return ROOT_GROUP
+    return idByRef.get(parentRef) ?? `${NEW_GROUP_PREFIX}${parentRef}`
+  }
+  /** Whether the row already sits under the parent the draft names.
+   * @param {ExistingTask} row @param {string | null} parentRef @returns {boolean} */
+  function keepsParent(row, parentRef) {
+    if (row.parentId === null) return parentRef === null
+    return parentRef !== null && existingById.get(row.parentId)?.ref === parentRef
+  }
   for (const draft of [...trackDrafts, ...nodeDrafts]) {
     const key = `${draft.kind}\u0000${draft.ref}`
     currentKeys.add(key)
     const previous = existingByKey.get(key)
+    const group = groupOf(draft.parentRef)
     if (previous === undefined) {
-      inserts.push(draft)
+      inserts.push({ ...draft, sortOrder: takeSlot(group) })
       continue
     }
     const stateChanged = previous.state !== draft.state
     updates.push({
       ...draft,
+      sortOrder: keepsParent(previous, draft.parentRef) ? previous.sortOrder : takeSlot(group),
       id: previous.id,
       status: stateChanged ? draft.status : previous.status,
       progress: stateChanged ? draft.progress : previous.progress,

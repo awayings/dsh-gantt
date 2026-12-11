@@ -214,7 +214,7 @@ describe('update', () => {
     expect(moved.parentId).toBe(beta.id)
     expect(moved.number).toBe('2.2')
     expect(moved.sortOrder).toBe(1)
-    expect(store.getNode(alphaSecond.id).number).toBe('1.1')
+    expect(store.getNode(alphaSecond.id).number).toBe('1.2')
     const betaNode = store.getNode(beta.id)
     expect(betaNode.children.map(child => child.title)).toEqual(['Beta child', 'Alpha child'])
     expect(store.getNode(alpha.id).children.map(child => child.title)).toEqual(['Alpha second'])

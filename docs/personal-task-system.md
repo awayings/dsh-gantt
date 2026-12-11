@@ -52,9 +52,12 @@ Every row in `tasks` is a node of the tree. `kind` says where it came from:
   and manual tasks attach to whatever parent the user chose.
 - A decomposed task is a normal `task` row. It can itself be decomposed at any
   depth.
-- `number` (`1`, `1.1`, `1.8.1.2`) is still derived from sibling order at read
-  time, never stored. Imported siblings are ordered by their dot ids, so the
-  displayed number mirrors the tracker path for the imported part of the tree.
+- `number` (`1`, `1.1`, `1.8.1.2`) is derived at read time from the task's
+  permanent slot (`sort_order`), never stored. A slot is assigned when the task
+  is created or moved and never rewritten: inserting, deleting, or re-importing
+  a sibling leaves every other number where it was, and a deleted task's slot
+  stays empty. A fresh import numbers imported siblings by their dot ids, so
+  the displayed number mirrors the tracker path on the first import.
 
 ### Stable ids and provenance
 
@@ -594,8 +597,8 @@ results, and captured ideas straight into the tree.
 - **Writes.** `gantt_decompose` creates children (`id`, `children` including an
   optional child `description`, optional `planDate`), `gantt_update_task`
   changes `status`/`progress`/`title`/`description`/`doneWhen`, and
-  `gantt_create_task` inserts a new sibling right after the reference (focused)
-  task with later siblings shifted down. There is no
+  `gantt_create_task` appends a new sibling at the end of the reference
+  (focused) task's sibling group. There is no
   proposal card and no apply button: the model calls the tool in the
   conversation, the tool calls the store, and the normal validation (status
   vocabulary, dates, one transaction) applies. Tool writes are ordinary

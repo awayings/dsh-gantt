@@ -22,6 +22,7 @@ function existing(overrides = {}) {
     state: '未开始',
     status: /** @type {import('../../src/host/tree.js').TaskStatus} */ ('todo'),
     progress: 0,
+    sortOrder: 0,
     links: [],
     parentId: null,
     source: 'tracker',
@@ -50,7 +51,7 @@ describe('materializeTracker inserts', () => {
     expect(investment).toMatchObject({ kind: 'track', title: '投资系统', description: '卡点', lane: '赚钱', state: '进行', status: 'in_progress', progress: 50, source: 'tracker', parentRef: null, sortOrder: 0, startDate: '2026-11-09', endDate: '2026-11-15' })
     expect(life).toMatchObject({ lane: '', state: '', description: '', status: 'todo', sortOrder: 1, startDate: TODAY, endDate: TODAY })
     expect(parent).toMatchObject({ parentRef: 'track:1', lane: '赚钱', state: '进行', status: 'in_progress', progress: 50, sortOrder: 0, startDate: TODAY, endDate: TODAY })
-    expect(child).toMatchObject({ parentRef: 'node:1.8', lane: '赚钱', sortOrder: 1, description: 'DW', doneWhen: 'DW', dep: '1.8', state: '未开始', status: 'todo', progress: 0, startDate: '2026-11-09', endDate: '2026-11-15' })
+    expect(child).toMatchObject({ parentRef: 'node:1.8', lane: '赚钱', sortOrder: 0, description: 'DW', doneWhen: 'DW', dep: '1.8', state: '未开始', status: 'todo', progress: 0, startDate: '2026-11-09', endDate: '2026-11-15' })
     expect(orphan).toMatchObject({ parentRef: null, lane: '', state: '卡住', status: 'blocked', progress: 0, startDate: '2026-12-01', endDate: '2026-12-01' })
   })
 
@@ -58,6 +59,72 @@ describe('materializeTracker inserts', () => {
     const result = materializeTracker({ tracks: [{ id: '1', name: 'Branch', lane: 7, state: null, blocker: 9, sortOrder: undefined }], nodes: [{ id: '1.1', title: 'Node', trackId: 7, state: undefined, dep: 7, doneWhen: 7, startDate: '2026-11-16', endDate: null }], existing: [], today: TODAY })
     expect(result.inserts[0]).toMatchObject({ ref: 'track:1', lane: '', state: '', description: '', sortOrder: 0 })
     expect(result.inserts[1]).toMatchObject({ ref: 'node:1.1', lane: '', dep: '', doneWhen: '', description: '', startDate: '2026-11-16', endDate: '2026-11-16' })
+  })
+})
+
+describe('materializeTracker permanent slots', () => {
+  it('keeps an existing row slot and appends a new row after its siblings', () => {
+    const trackRow = existing({ id: 'track-row', kind: 'track', ref: 'track:1', sortOrder: 0 })
+    const kept = existing({ id: 'kept', ref: 'node:1.1', parentId: 'track-row', sortOrder: 2 })
+    const result = materializeTracker({
+      tracks: [track()],
+      nodes: [node({ id: '1.1' }), node({ id: '1.2', title: 'New' })],
+      existing: [trackRow, kept],
+      today: TODAY,
+    })
+    expect(result.updates.find(draft => draft.id === 'kept')).toMatchObject({ sortOrder: 2 })
+    expect(result.inserts.map(draft => [draft.ref, draft.sortOrder])).toEqual([['node:1.2', 3]])
+  })
+
+  it('appends a new child after the manual children of an existing imported parent', () => {
+    const trackRow = existing({ id: 'track-row', kind: 'track', ref: 'track:1', sortOrder: 0 })
+    const manual = existing({ id: 'manual', kind: 'task', ref: '', parentId: 'track-row', source: 'manual', sortOrder: 4 })
+    const result = materializeTracker({
+      tracks: [track()],
+      nodes: [node({ id: '1.1' })],
+      existing: [trackRow, manual],
+      today: TODAY,
+    })
+    expect(result.inserts.map(draft => [draft.ref, draft.sortOrder])).toEqual([['node:1.1', 5]])
+  })
+
+  it('gives a row whose parent changed the next slot under its new parent', () => {
+    const trackRow = existing({ id: 'track-row', kind: 'track', ref: 'track:1', sortOrder: 0 })
+    const otherTrack = existing({ id: 'other-track', kind: 'track', ref: 'track:2', sortOrder: 1 })
+    const settled = existing({ id: 'settled', ref: 'node:2.2', parentId: 'other-track', sortOrder: 0 })
+    const moved = existing({ id: 'moved', ref: 'node:2.1', parentId: 'track-row', sortOrder: 0 })
+    const result = materializeTracker({
+      tracks: [track(), track({ id: '2', name: '生活' })],
+      nodes: [node({ id: '2.1' }), node({ id: '2.2' })],
+      existing: [trackRow, otherTrack, settled, moved],
+      today: TODAY,
+    })
+    expect(result.updates.find(draft => draft.id === 'settled')).toMatchObject({ sortOrder: 0 })
+    expect(result.updates.find(draft => draft.id === 'moved')).toMatchObject({ parentRef: 'track:2', sortOrder: 1 })
+  })
+
+  it('moves a root row under a parent by taking the next slot there', () => {
+    const trackRow = existing({ id: 'track-row', kind: 'track', ref: 'track:1', sortOrder: 0 })
+    const child = existing({ id: 'child', ref: 'node:1.1', parentId: 'track-row', sortOrder: 1 })
+    const loose = existing({ id: 'loose', ref: 'node:1.2', parentId: null, sortOrder: 7 })
+    const result = materializeTracker({
+      tracks: [track()],
+      nodes: [node({ id: '1.1' }), node({ id: '1.2' })],
+      existing: [trackRow, child, loose],
+      today: TODAY,
+    })
+    expect(result.updates.find(draft => draft.id === 'loose')).toMatchObject({ parentRef: 'track:1', sortOrder: 2 })
+  })
+
+  it('appends a row whose recorded parent no longer exists', () => {
+    const ghostChild = existing({ id: 'ghost-child', ref: 'node:1.1', parentId: 'ghost', sortOrder: 3 })
+    const result = materializeTracker({
+      tracks: [track()],
+      nodes: [node({ id: '1.1' })],
+      existing: [ghostChild],
+      today: TODAY,
+    })
+    expect(result.updates.find(draft => draft.id === 'ghost-child')).toMatchObject({ parentRef: 'track:1', sortOrder: 0 })
   })
 })
 

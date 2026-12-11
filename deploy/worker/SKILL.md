@@ -41,8 +41,8 @@ agent id。
 1. 在你自己的环境里干活；store 从不执行代码。
 2. 任务太大或边界不清：`decompose_task`，给 `parentId` 和 1–100 个子任务，每个
    `doneWhen` 都可验证。
-3. 需要一个同级任务：`create_task`，`parentId`（子任务）与 `afterTaskId`（下一个
-   同级）恰好给一个。
+3. 需要一个同级任务：`create_task`，`parentId`（子任务）与 `afterTaskId`（同级
+   末尾追加）恰好给一个。
 4. 推进进度：`update_task`，改 `status`、`progress` 或其他可变字段，并用
    `summary` 说明改了什么。
 5. 收尾：`report_completion`，写清产出了什么、在哪里验证过。

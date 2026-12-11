@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 /** @typedef {import('../tree.js').SnapshotNode} SnapshotNode */
 /** @typedef {import('../tree.js').SnapshotTrack} SnapshotTrack */
 
-export const SCHEMA_VERSION = 11
+export const SCHEMA_VERSION = 12
 
 /** Columns added by schema v3, v4, v8, and v9; the migration appends whichever is missing. @type {Record<string, string>} */
 const TASK_EXTRA_COLUMNS = { kind: "TEXT NOT NULL DEFAULT 'task'", ref: "TEXT NOT NULL DEFAULT ''", state: "TEXT NOT NULL DEFAULT ''", lane: "TEXT NOT NULL DEFAULT ''", dep: "TEXT NOT NULL DEFAULT ''", done_when: "TEXT NOT NULL DEFAULT ''", landing: "TEXT NOT NULL DEFAULT ''", estimate: "TEXT NOT NULL DEFAULT ''", category: "TEXT NOT NULL DEFAULT ''", inspiration: "TEXT NOT NULL DEFAULT ''", links: "TEXT NOT NULL DEFAULT '[]'", tags: "TEXT NOT NULL DEFAULT '[]'", source: "TEXT NOT NULL DEFAULT 'manual'", operator_id: "TEXT NOT NULL DEFAULT ''", completed_by_id: "TEXT NOT NULL DEFAULT ''", report: "TEXT NOT NULL DEFAULT ''" }
@@ -325,6 +325,31 @@ export function migrateDatabase(db, transaction, syncTrackerTree) {
           CREATE INDEX IF NOT EXISTS idx_tasks_parent ON tasks(parent_id, sort_order, created_at);
           CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_ref ON tasks(kind, ref) WHERE ref <> '';
         `)
+      }
+      // Numbers are permanent slots derived from `sort_order`, so a database
+      // written by an index-based build must keep its current display order
+      // and rendered numbers: rewrite every sibling group to 0..n-1 in exactly
+      // the order the old renderer showed it. Gaps and duplicate slots collapse
+      // without changing a single visible point number.
+      if (version < 12) {
+        const rows = /** @type {{ id: string, parentId: string | null, sortOrder: number, createdAt: string }[]} */ (
+          db.prepare('SELECT id, parent_id AS parentId, sort_order AS sortOrder, created_at AS createdAt FROM tasks').all()
+        )
+        /** @type {Map<string, typeof rows>} */
+        const groups = new Map()
+        for (const row of rows) {
+          const key = row.parentId ?? ''
+          const group = groups.get(key)
+          if (group) group.push(row)
+          else groups.set(key, [row])
+        }
+        const update = db.prepare('UPDATE tasks SET sort_order = ? WHERE id = ?')
+        for (const group of groups.values()) {
+          group.sort((left, right) => left.sortOrder - right.sortOrder
+            || left.createdAt.localeCompare(right.createdAt)
+            || left.id.localeCompare(right.id))
+          group.forEach((row, index) => update.run(index, row.id))
+        }
       }
       if (version < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })

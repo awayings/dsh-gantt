@@ -14,28 +14,43 @@ afterEach(() => {
 })
 
 describe('createSibling', () => {
-  it('inserts the new task immediately after the reference and shifts later siblings', () => {
+  it('appends the new task as the last sibling and leaves existing numbers alone', () => {
     const parent = store.create({ title: 'Parent' })
     const first = store.create({ title: 'First', parentId: parent.id })
     const second = store.create({ title: 'Second', parentId: parent.id })
     const third = store.create({ title: 'Third', parentId: parent.id })
-    const sibling = store.createSibling(first.id, { title: 'Inserted' })
-    const numbers = store.getNode(parent.id)?.children.map(child => child.number)
-    expect(numbers).toEqual(['1.1', '1.2', '1.3', '1.4'])
-    expect(store.getNode(parent.id)?.children.map(child => child.title)).toEqual(['First', 'Inserted', 'Second', 'Third'])
-    expect(sibling.number).toBe('1.2')
-    expect(store.getNode(second.id)?.number).toBe('1.3')
-    expect(store.getNode(third.id)?.number).toBe('1.4')
+    const sibling = store.createSibling(first.id, { title: 'Appended' })
+    const children = store.getNode(parent.id)?.children ?? []
+    expect(children.map(child => child.title)).toEqual(['First', 'Second', 'Third', 'Appended'])
+    expect(children.map(child => child.number)).toEqual(['1.1', '1.2', '1.3', '1.4'])
+    expect(sibling.number).toBe('1.4')
+    expect(store.getNode(first.id)?.number).toBe('1.1')
+    expect(store.getNode(second.id)?.number).toBe('1.2')
+    expect(store.getNode(third.id)?.number).toBe('1.3')
   })
 
-  it('inserts a top-level sibling after a root reference', () => {
+  it('appends a top-level sibling after a root reference', () => {
     const first = store.create({ title: 'Root one' })
     const second = store.create({ title: 'Root two' })
-    const created = store.createSibling(first.id, { title: 'Root inserted' })
-    expect(store.tree().map(node => node.title)).toEqual(['Root one', 'Root inserted', 'Root two'])
-    expect(created.number).toBe('2')
-    expect(store.getNode(second.id)?.number).toBe('3')
+    const created = store.createSibling(first.id, { title: 'Root appended' })
+    expect(store.tree().map(node => node.title)).toEqual(['Root one', 'Root two', 'Root appended'])
+    expect(created.number).toBe('3')
+    expect(store.getNode(first.id)?.number).toBe('1')
+    expect(store.getNode(second.id)?.number).toBe('2')
     expect(created.parentId).toBeNull()
+  })
+
+  it('keeps numbers stable across a sibling delete and the following insert', () => {
+    const parent = store.create({ title: 'Parent' })
+    const first = store.create({ title: 'First', parentId: parent.id })
+    store.create({ title: 'Second', parentId: parent.id })
+    const third = store.create({ title: 'Third', parentId: parent.id })
+    store.delete(first.id)
+    expect(store.getNode(third.id)?.number).toBe('1.3')
+    const appended = store.createSibling(third.id, { title: 'Fourth' })
+    expect(appended.number).toBe('1.4')
+    expect(store.getNode(third.id)?.number).toBe('1.3')
+    expect(store.getNode(parent.id)?.children.map(child => child.number)).toEqual(['1.2', '1.3', '1.4'])
   })
 
   it('defaults dates, status, progress, kind, ref, and source', () => {
@@ -136,7 +151,7 @@ describe('createSibling', () => {
   it('falls back to a generated create detail and the reference ref label', () => {
     const reference = store.create({ title: 'Focused task', kind: 'track', ref: 'T1' })
     const created = store.createSibling(reference.id, { title: 'Follow-up' }, { sessionId: 'session-a', turn: 5 })
-    expect(store.trajectory({ taskId: created.id })[0]).toMatchObject({ action: 'create', detail: '在 T1 后创建' })
+    expect(store.trajectory({ taskId: created.id })[0]).toMatchObject({ action: 'create', detail: '在 T1 同级末尾创建' })
     expect(store.trajectory({ taskId: reference.id })[0]).toMatchObject({ action: 'track', detail: 'sibling task T1 Follow-up' })
   })
 

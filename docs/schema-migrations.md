@@ -2,7 +2,7 @@
 
 The SQLite schema ships with the plugin and upgrades in place when the host
 opens the database. `PRAGMA user_version` is the database's version;
-`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (11).
+`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (12).
 A database newer than the build is refused, so the plugin and `gantt-mcp` must
 ship from the same release (the release-tarball contract in
 [deployment.md](deployment.md)).
@@ -39,7 +39,7 @@ that rule.
    present, or run `sqlite3 tasks.db 'PRAGMA wal_checkpoint(TRUNCATE)'` first).
 2. Start the new build / restart `dsh web`. No separate migration command
    exists; opening the store performs it.
-3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `11` and `taskCount`
+3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `12` and `taskCount`
    is unchanged on an additive upgrade. `GET /api/gantt/tree` still has the same
    tree and now carries `dailyBrief`; `GET /api/gantt/brief` computes and caches
    today's report; `GET /api/gantt/trajectory` returns an empty `events` array
@@ -52,7 +52,8 @@ that rule.
 
 ## Version history
 
-Schema version 11 adds the `dispatch_notices` ledger behind the remote
+Schema version 12 normalizes the `sort_order` slots that permanent point
+numbers derive from; schema version 11 adds the `dispatch_notices` ledger behind the remote
 completion notice; schema version 10 adds the `knowledge_entries` table behind
 the gantt-long-run preset's knowledge pair; schema version 9 adds the task
 `tags` column (a JSON array of manual labels); version 8 adds the task
@@ -62,6 +63,14 @@ write-back columns `operator_id`, `completed_by_id`, and `report` plus the
 and the `track` trajectory action; version 5 had added the append-only task
 trajectory; version 4 had added the persisted daily brief report; version 3 had
 already unified the plugin's two previous datasets into one working tree.
+
+**v11 → v12 upgrade:** point numbers became permanent slots, derived from
+`sort_order` instead of a sibling index, so the migration rewrites every
+sibling group (including the roots) to contiguous `0..n-1` slots in exactly the
+order the old renderer showed — `(sort_order, created_at, id)`. Gaps and
+duplicate slots therefore collapse without changing a single visible number;
+no column is added and no row is inserted or deleted. A v11 database whose
+slots already happen to be contiguous keeps them byte-for-byte.
 
 **v10 → v11 upgrade:** the base schema creates `dispatch_notices` (`id` primary
 key, `task_id` referencing `tasks` with `ON DELETE CASCADE`, `session_id`,

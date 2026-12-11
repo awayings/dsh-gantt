@@ -383,7 +383,7 @@ symbols, never bundle line numbers.
    child moves away"). A fix needs a schema/design change and is not scheduled;
    do not rely on authored parent values surviving their first child.
 9. **Assistant tools write, and the store is the guard.** The conversation
-   model can create children (`gantt_decompose`), open a sibling
+   model can create children (`gantt_decompose`), append a sibling
    (`gantt_create_task`), record a round association without a tree write
    (`gantt_track`), and change a task (`gantt_update_task`) directly. The guard is not an approval prompt but the
    store: status vocabulary, date ranges, hierarchy rules, and one
@@ -392,6 +392,13 @@ symbols, never bundle line numbers.
    and turn, so the task remains traceable; task deletion cascades to its events.
    The plugin itself calls no model; its protocol contribution is prompt text,
    not a model call.
+
+10. **Point numbers are permanent slots.** A task's dotted number derives from
+    its `sort_order` slot under its parent, assigned on create or move and never
+    revised: an insert appends after the current siblings, a delete leaves the
+    slot empty forever, and a re-import keeps every existing row's slot. A v11
+    database is normalized once to contiguous `0..n-1` slots in exactly the
+    order the old index-based renderer showed, so no visible number changes.
 
 ## 4 · Limitations
 

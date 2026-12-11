@@ -250,14 +250,14 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
   },
   {
     name: 'create_task',
-    description: 'Create one task in the shared tree, either as a child of parentId or as the next sibling of afterTaskId. Pass exactly one of them.',
+    description: 'Create one task in the shared tree, either as a child of parentId or as a new last sibling in afterTaskId\'s sibling group. Pass exactly one of them.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         title: { type: 'string', description: 'Task title, 1-200 characters.' },
         parentId: { type: 'string', description: 'Parent task: internal id, point number, or ref. Creates a child.' },
-        afterTaskId: { type: 'string', description: 'Reference task: internal id, point number, or ref. Creates the next sibling.' },
+        afterTaskId: { type: 'string', description: 'Reference task: internal id, point number, or ref. Appends the new task as the last sibling under the reference\'s parent.' },
         doneWhen: { type: 'string', description: 'Verifiable completion standard: how do we prove it is done? Filling it shapes a captured idea into a commitment.' },
         description: { type: 'string', description: 'Optional detail (plain text or markdown, max 4000 characters).' },
         inspiration: { type: 'string', description: 'Optional source of inspiration, kept verbatim. A new todo with this and no doneWhen renders as an unshaped idea until shaped.' },
@@ -445,8 +445,8 @@ function originOf(args, agent, summary) {
 }
 
 /**
- * Create one task either as a child (`parentId`) or as the next sibling
- * (`afterTaskId`). Exactly one reference is required.
+ * Create one task either as a child (`parentId`) or as a new last sibling of
+ * `afterTaskId`'s parent. Exactly one reference is required.
  * @param {GanttStore} store
  * @param {Record<string, any>} args
  * @param {import('./store.js').AgentRow | null} agent

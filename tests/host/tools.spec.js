@@ -491,12 +491,12 @@ describe('round-closing tools', () => {
     const { node, task } = focusTask()
     const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
     const value = /** @type {any} */ (await create.execute({ title: 'Follow up', doneWhen: 'Proof ready' }, execWithTurn(6)))
-    expect(value.message).toBe('已在 1.1.1 Collect data 之后创建同级任务 1.1.2 Follow up。\n已自动记录会话与轮次索引。')
+    expect(value.message).toBe('已在 1.1.1 Collect data 同级末尾创建任务 1.1.2 Follow up。\n已自动记录会话与轮次索引。')
     expect(create.output.render({}, value)).toEqual([{ type: 'text', text: value.message }])
     expect(store.getNode(node.id)?.children.map(child => child.title)).toEqual(['Collect data', 'Follow up'])
     const child = store.getNode(node.id)?.children[1]
     expect(child?.doneWhen).toBe('Proof ready')
-    expect(store.trajectory({ taskId: child?.id })[0]).toMatchObject({ action: 'create', sessionId: 'session-a', turn: 6, detail: '在 1.1.1 后创建' })
+    expect(store.trajectory({ taskId: child?.id })[0]).toMatchObject({ action: 'create', sessionId: 'session-a', turn: 6, detail: '在 1.1.1 同级末尾创建' })
     expect(store.trajectory({ taskId: task.id })[0]).toMatchObject({ action: 'track', sessionId: 'session-a', turn: 6, detail: 'sibling task 1.1.1 Follow up' })
   })
 
@@ -510,7 +510,7 @@ describe('round-closing tools', () => {
       endDate: '2024-02-02',
       status: 'in_progress',
     }, {}))
-    expect(value).toEqual({ ok: true, message: '已在 T2 Track root 之后创建同级任务 2 New root。' })
+    expect(value).toEqual({ ok: true, message: '已在 T2 Track root 同级末尾创建任务 2 New root。' })
     expect(store.getNode(root.id)?.number).toBe('1')
     expect(store.tree().map(node => node.title)).toEqual(['Track root', 'New root'])
     expect(store.trajectory({ taskId: root.id })).toEqual([])

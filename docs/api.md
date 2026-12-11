@@ -214,9 +214,9 @@ on read.
 | `status` | string | status vocabulary |
 | `progress` | number | 0–100 |
 | `startDate`, `endDate` | string | `YYYY-MM-DD` |
-| `sortOrder` | number | sibling order, assigned on create/move |
+| `sortOrder` | number | permanent sibling slot under the parent: assigned on create/move, never rewritten by an insert or delete |
 | `createdAt`, `updatedAt` | string | ISO 8601 timestamps |
-| `number` | string | *derived* hierarchical number |
+| `number` | string | *derived* hierarchical number from `sortOrder`, not the current sibling index |
 | `hasChildren` | boolean | *derived* |
 | `children` | array | *derived* child tasks, same shape |
 
@@ -840,7 +840,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
   "statuses": ["todo", "in_progress", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 11,
+  "schemaVersion": 12,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [
@@ -1447,7 +1447,7 @@ that only reviewed, analyzed, or answered still shows up in the trajectory.
 
 ### `gantt_create_task`
 
-Create a task as the immediate next sibling of the reference task.
+Create a task appended as the last sibling of the reference task.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
@@ -1459,10 +1459,11 @@ Create a task as the immediate next sibling of the reference task.
 | `startDate`, `endDate` | no | `YYYY-MM-DD`; default the later of today and the shared parent's start, then + 3 days |
 
 Returns `{ ok: true, message: string }` naming the reference and the new
-sibling's dotted number. The new row is inserted right after the reference,
-later siblings shift down one position, and ancestor rollups are recomputed in
-one transaction. The call records a `create` event on the new task, and — when
-it comes from a conversation — a `track` event on the reference with detail
+sibling's dotted number. The new row is appended as the last sibling under the
+reference's parent and takes that permanent slot; existing siblings keep their
+numbers, and ancestor rollups are recomputed in one transaction. The call
+records a `create` event on the new task, and — when it comes from a
+conversation — a `track` event on the reference with detail
 `sibling task <reference> <title>`.
 
 ### `gantt_capture`

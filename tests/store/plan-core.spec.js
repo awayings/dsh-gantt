@@ -87,6 +87,30 @@ describe('replacePlan', () => {
     expect(store.dayPlan('2026-11-16').nodes.filter(node => node.ref === 'node:1.1')).toEqual([])
   })
 
+  it('keeps existing slots and numbers on re-import and appends a genuinely new row', () => {
+    store.replacePlan({
+      tracks: [{ id: '1', name: '投资系统' }],
+      nodes: [
+        { id: '1.1', trackId: '1', title: '一' },
+        { id: '1.2', trackId: '1', title: '二' },
+      ],
+    })
+    const first = store.tree()[0].children[0]
+    const dropped = store.tree()[0].children[1]
+    expect([first.number, first.sortOrder, dropped.number, dropped.sortOrder]).toEqual(['1.1', 0, '1.2', 1])
+    store.replacePlan({
+      tracks: [{ id: '1', name: '投资系统' }],
+      nodes: [
+        { id: '1.1', trackId: '1', title: '一' },
+        { id: '1.3', trackId: '1', title: '三' },
+      ],
+    })
+    const children = store.tree()[0].children
+    expect(children.map(child => [child.title, child.number, child.sortOrder])).toEqual([['一', '1.1', 0], ['三', '1.3', 2]])
+    expect(store.getNode(first.id)?.number).toBe('1.1')
+    expect(store.getRow(dropped.id)).toBeNull()
+  })
+
   it('preserves tags on re-imported tracker rows', () => {
     const input = {
       tracks: [{ id: '1', name: '投资系统' }],

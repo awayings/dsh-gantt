@@ -41,6 +41,9 @@ import { todayIso } from '../clock.js'
 
 /**
  * A task row placed in the nested tree, with its hierarchy number and rollups.
+ * The number is the task's permanent slot under its parent (`sortOrder + 1`),
+ * not its position among the current siblings: deleting a sibling leaves the
+ * other numbers untouched.
  * @typedef {TreeTask & { number: string, hasChildren: boolean, children: TreeTaskNode[] }} TreeTaskNode
  */
 
@@ -96,7 +99,9 @@ export function rollupNode(node) {
 }
 
 /**
- * Build the nested tree, assigning hierarchical numbers and rollup fields.
+ * Build the nested tree, assigning hierarchical numbers from each row's
+ * permanent slot (`sortOrder`) and computing rollup fields. Siblings are
+ * ordered by that slot, then by creation time and id.
  * @param {TreeTask[]} rows
  * @returns {TreeTaskNode[]}
  */
@@ -123,8 +128,9 @@ export function buildTree(rows) {
    * @param {string} prefix
    * @returns {TreeTaskNode[]}
    */
-  const build = (parentId, prefix) => (byParent.get(parentId) ?? []).map((row, index) => {
-    const number = prefix ? `${prefix}.${index + 1}` : String(index + 1)
+  const build = (parentId, prefix) => (byParent.get(parentId) ?? []).map((row) => {
+    const slot = row.sortOrder + 1
+    const number = prefix ? `${prefix}.${slot}` : String(slot)
     const children = build(row.id, number)
     /** @type {TreeTaskNode} */
     const node = { ...row, number, hasChildren: children.length > 0, children }

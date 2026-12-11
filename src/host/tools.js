@@ -284,7 +284,7 @@ function capture(store, args, exec) {
 }
 
 /**
- * Create a task right after the reference/focused task as its next sibling.
+ * Create a task appended as the last sibling of the reference/focused task.
  * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
@@ -305,7 +305,7 @@ function createTask(store, args, exec) {
   const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
   return {
     ok: true,
-    message: `已在 ${taskLabel(reference)} ${reference.title} 之后创建同级任务 ${taskLabel(created)} ${created.title}。${recorded}`,
+    message: `已在 ${taskLabel(reference)} ${reference.title} 同级末尾创建任务 ${taskLabel(created)} ${created.title}。${recorded}`,
   }
 }
 
@@ -461,7 +461,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.createTask,
-      description: '在当前聚焦任务之后创建一个同级任务并写入任务树。不传 id 时默认使用本会话的聚焦任务；至少给出 title，建议同时给出可验证的 doneWhen。写入会自动记录本会话 id 与轮次索引。',
+      description: '在当前聚焦任务的同级末尾追加一个任务并写入任务树：编号取该任务在同级中的固定槽位，已有同级编号不变。不传 id 时默认使用本会话的聚焦任务；至少给出 title，建议同时给出可验证的 doneWhen。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,

@@ -184,7 +184,7 @@ describe('row access', () => {
     expect(store.getRow('child').parentId).toBe('root')
     expect(store.getRow('missing')).toBeNull()
     expect(store.getNode('root').number).toBe('1')
-    expect(store.getNode('child').number).toBe('1.1')
+    expect(store.getNode('child').number).toBe('1.2')
     expect(store.getNode('missing')).toBeNull()
     expect(store.listRows()).toHaveLength(2)
     const idOf = store.listRows().map(item => item.id)

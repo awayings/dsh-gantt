@@ -413,16 +413,17 @@ describe('write tools', () => {
     expect(store.trajectory({ taskId: task.id })[0]).toMatchObject({ action: 'create', sessionId: 'run-1' })
   })
 
-  it('creates the next sibling through afterTaskId and keeps the order', () => {
+  it('appends the new sibling last through afterTaskId without renumbering the others', () => {
     const agent = registerWorker()
     const first = store.create({ title: 'First' })
     const second = store.create({ title: 'Second' })
     const created = toolJson(call('create_task', {
-      title: 'Middle', afterTaskId: first.number, agentName: agent.name,
+      title: 'Appended', afterTaskId: first.number, agentName: agent.name,
     })).task
     expect(created.parentId).toBe(first.parentId)
-    expect(store.getRow(created.id).sortOrder).toBe(first.sortOrder + 1)
-    expect(store.getRow(second.id).sortOrder).toBe(second.sortOrder + 1)
+    expect(store.getRow(created.id).sortOrder).toBe(second.sortOrder + 1)
+    expect(store.getRow(first.id).sortOrder).toBe(first.sortOrder)
+    expect(store.getRow(second.id).sortOrder).toBe(second.sortOrder)
     const referenceEvents = store.trajectory({ taskId: first.id })
     expect(referenceEvents[0]).toMatchObject({ action: 'track', sessionId: `agent:${agent.name}` })
   })

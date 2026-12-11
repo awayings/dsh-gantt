@@ -24,6 +24,19 @@ describe('buildTree numbering and shape', () => {
     expect(childTitles(nodes.get('1.1'))).toEqual(['A first one'])
   })
 
+  it('derives numbers from the permanent slot rather than the sibling index', () => {
+    const tree = buildTree(makeRows(
+      { id: 'root', title: 'Root', sortOrder: 0 },
+      { id: 'b', parentId: 'root', title: 'B', sortOrder: 1 },
+      { id: 'd', parentId: 'root', title: 'D', sortOrder: 3 },
+      { id: 'd1', parentId: 'd', title: 'D one', sortOrder: 41 },
+    ))
+    expect(tree[0].number).toBe('1')
+    expect(tree[0].children.map(child => child.number)).toEqual(['1.2', '1.4'])
+    expect(tree[0].children[1].children.map(child => child.number)).toEqual(['1.4.42'])
+    expect(tree[0].children.map(child => child.title)).toEqual(['B', 'D'])
+  })
+
   it('reports hasChildren only for nodes that own children', () => {
     const nodes = byNumber(buildTree(makeRows(
       { id: 'root', title: 'Root', sortOrder: 0 },
