@@ -97,13 +97,16 @@ describe('decompose', () => {
     expect(result.blocks[1].slot).toBe('evening')
   })
 
-  it('allows three levels below the track root and rejects a fourth', () => {
+  it('decomposes at any depth, including depth five and six', () => {
     const { root, second, third, fourth } = chain()
     expect(() => store.decompose(root.id, [{ title: 'depth 2' }])).not.toThrow()
     expect(() => store.decompose(second.id, [{ title: 'depth 3' }])).not.toThrow()
     expect(() => store.decompose(third.id, [{ title: 'depth 4' }])).not.toThrow()
-    expectGanttError(() => store.decompose(fourth.id, [{ title: 'depth 5' }]), 'decompose would exceed 4 levels')
-    expect(store.getNode(third.id).children).toHaveLength(2)
+    const fifth = store.decompose(fourth.id, [{ title: 'depth 5' }]).children[0]
+    const sixth = store.decompose(fifth.id, [{ title: 'depth 6' }]).children[0]
+    expect(fifth.number).toBe('1.1.1.1.1')
+    expect(sixth.number).toBe('1.1.1.1.1.1')
+    expect(store.getNode(third.id)?.children).toHaveLength(2)
   })
 
   it('accepts 100 children and rejects 101', () => {

@@ -26,7 +26,7 @@ shell 不读 rc 文件，裸名命令常不在 PATH（远端退出码 127），�
 词时用 `get_tree_overview` 看全树两层概览，`parentId` 逐层下钻。
 
 **循环。** register -> 拉取 -> 读上下文 -> 干活 -> `decompose_task`（1–100 个子
-任务、最多 4 层、每个子任务都要有可验证的 `doneWhen`），或用 `create_task` 建同级
+任务、每个子任务都要有可验证的 `doneWhen`），或用 `create_task` 建同级
 任务（`parentId` / `afterTaskId` 二选一）-> `update_task` -> `report_completion`。
 
 **每轮必须以恰好一次调用收尾**：`create_task`、`decompose_task`、`update_task` 或

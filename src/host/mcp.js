@@ -66,8 +66,8 @@ pulling from it; nothing is ever pushed to you.
    the completion report are the context a decomposition needs; a title alone is
    never enough.
 4. Work. When the task turns out to be too large, decompose_task {parentId,
-   children:[{title, doneWhen, ...}]} — one to one hundred children, max four
-   levels, and every child is verifiable only if doneWhen says how to prove it.
+   children:[{title, doneWhen, ...}]} — one to one hundred children, no depth
+   limit, and every child is verifiable only if doneWhen says how to prove it.
    Children inherit the parent's date range unless you pass planDate or dates.
 5. update_task to move status/progress while you work — do not sit on a task
    without writing it. status "blocked" needs the condition in summary.
@@ -273,7 +273,7 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
   },
   {
     name: 'decompose_task',
-    description: 'Split one task into 1-100 child tasks in the shared tree (max four levels deep). Every child needs a verifiable doneWhen. Read get_task_context first: a decomposition needs the ancestor chain.',
+    description: 'Split one task into 1-100 child tasks in the shared tree (no depth limit). Every child needs a verifiable doneWhen. Read get_task_context first: a decomposition needs the ancestor chain.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,

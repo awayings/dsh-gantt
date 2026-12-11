@@ -386,7 +386,7 @@ symbols, never bundle line numbers.
    model can create children (`gantt_decompose`), open a sibling
    (`gantt_create_task`), record a round association without a tree write
    (`gantt_track`), and change a task (`gantt_update_task`) directly. The guard is not an approval prompt but the
-   store: depth cap, status vocabulary, date ranges, hierarchy rules, and one
+   store: status vocabulary, date ranges, hierarchy rules, and one
    transaction per write all still apply, and tools return the resulting message
    to the model. Each write also appends a `task_events` row with the session id
    and turn, so the task remains traceable; task deletion cascades to its events.
@@ -416,10 +416,11 @@ symbols, never bundle line numbers.
   unfilled (reported in `unfilled`, with English diagnostics in `notes`) and it
   cannot reorder the week or score directions. Rotation fairness only looks at
   the stored reports the database still has (up to 30).
-- **Depth cap.** The tree is capped at 4 levels including the track root; a
-  deeper decomposition is a `400` (`decompose would exceed 4 levels`). The
-  tracker's prose caps depth at 3 levels below a track for the same reason: a
-  deeper node usually means the parent was not thought through.
+- **Depth is not capped.** A task tree may nest as deep as the work needs;
+  only the 100-children-per-write cap remains. The tracker's prose still says
+  depth is not meant to exceed 3 levels below a track ("深度不设上限，但不超过
+  3 层…再深说明 1.8.3 本身没想清，回头拆它"), which is authoring guidance, not
+  a store guard.
 - **Stale tracker rows with children survive re-import.** A `(kind, ref)` row
   that no longer exists in the markdown is removed only when none of its
   children survive the same import. If the user decomposed it, the row and its

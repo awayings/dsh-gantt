@@ -50,8 +50,8 @@ Every row in `tasks` is a node of the tree. `kind` says where it came from:
 - Track rows have `parent_id = null`; imported node rows attach to their dot-id
   parent (`node:1.8.1` → `node:1.8`, `node:1.1` → `track:1`); decomposed tasks
   and manual tasks attach to whatever parent the user chose.
-- A decomposed task is a normal `task` row. It can itself be decomposed until
-  the depth cap is reached.
+- A decomposed task is a normal `task` row. It can itself be decomposed at any
+  depth.
 - `number` (`1`, `1.1`, `1.8.1.2`) is still derived from sibling order at read
   time, never stored. Imported siblings are ordered by their dot ids, so the
   displayed number mirrors the tracker path for the imported part of the tree.
@@ -106,11 +106,11 @@ rules, lines 37-50) and are what the plugin keeps:
 3. **Siblings are parallel by default.** Order is expressed through a single
    `dep` node id, not through sibling order. `dep` gates "what can be started"
    (the next list); it does not block a status edit.
-4. **Depth is capped.** The tracker's prose says depth is not meant to exceed
-   3 levels below a track ("深度不设上限，但不超过 3 层…再深说明 1.8.3 本身没想
-   清，回头拆它"); the plugin's root layer is the track, so its cap is
-   **4 levels including the track root** (`track → node → node → task`).
-   Decomposing a parent at the cap is a `400` rather than a silent deeper tree.
+4. **Depth is authoring guidance, not a guard.** The tracker's prose says depth
+   is not meant to exceed 3 levels below a track ("深度不设上限，但不超过 3 层…
+   再深说明 1.8.3 本身没想清，回头拆它"); the plugin keeps that as advice and
+   lets a decomposition nest as deep as the work needs. Only the
+   100-children-per-write cap remains.
 5. **A running item is open-ended.** The tracker writes `止 = 持续`; the parser
    stores no end date and the materialized row ends *today*, so the Gantt bar
    runs to the import day. A later import refreshes that date.
@@ -597,8 +597,8 @@ results, and captured ideas straight into the tree.
   `gantt_create_task` inserts a new sibling right after the reference (focused)
   task with later siblings shifted down. There is no
   proposal card and no apply button: the model calls the tool in the
-  conversation, the tool calls the store, and the normal validation (depth cap,
-  status vocabulary, dates, one transaction) applies. Tool writes are ordinary
+  conversation, the tool calls the store, and the normal validation (status
+  vocabulary, dates, one transaction) applies. Tool writes are ordinary
   SQLite store calls, so they need no shell/filesystem approval; the store is
   the guard.
 - **Provenance.** Each tool write records a `task_events` row (session id, turn,

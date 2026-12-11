@@ -30,7 +30,7 @@ export const PROTOCOL_SECTION = `## 甘特图任务协议
 收尾硬性要求（memory-evolve 式）：每一轮都必须以下面四个工具调用之一收尾，且只能有一个——先做事，再用一个工具调用落账；只回复文字、不以这四个工具之一收尾是不允许的。
 1. 本轮没有写任务树：调用 \`gantt_track\`，用 \`summary\` 写清本轮做了什么，把这一轮与聚焦任务关联起来。
 2. 任务有推进、完成或阻塞：调用 \`gantt_update_task\`，更新 status/progress，并用 \`summary\` 写完成证据或阻塞条件。
-3. 本轮拆出了新子任务：调用 \`gantt_decompose\`，父任务用当前聚焦任务，每个子任务必须有可验证的 \`doneWhen\`（最多 4 层、单次最多 100 个）。
+3. 本轮拆出了新子任务：调用 \`gantt_decompose\`，父任务用当前聚焦任务，每个子任务必须有可验证的 \`doneWhen\`（单次最多 100 个）。
 4. 本轮开了一个新的同级节点：调用 \`gantt_create_task\`，在聚焦任务之后插入，写清 title 与 \`doneWhen\`。
 
 任务收尾时按情况选一种并落账：

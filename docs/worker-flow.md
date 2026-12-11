@@ -175,8 +175,7 @@ Steps 1-2 happen once per worker, 3-8 once per task, and step 9 closes a round.
   already exists one level up.
 - **A doneWhen is verifiable.** "Dockerfile added and `pnpm run verify` passes"
   is verifiable; "improve deployment" is not.
-- **Limits.** At most 100 children per call and 4 levels below a root; a deeper
-  parent fails with `decompose would exceed 4 levels`.
+- **Limits.** At most 100 children per call; nesting depth is not capped.
 - **taskId forms.** An internal UUID, a point number (`1.8.1`), or an external
   ref (`node:1.8.1`) all resolve on every task tool; use the form the server
   returned.

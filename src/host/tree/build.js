@@ -45,14 +45,6 @@ import { todayIso } from '../clock.js'
  */
 
 /**
- * Maximum tree nesting depth a `decompose` call may grow the tree to.
- * A track is depth 1, a Hermes node depth 2-3, and the actionable subtask
- * created by `decompose` depth 4: the tracker caps ids at three levels, so a
- * fourth level exists only for the plugin's own work breakdown.
- */
-export const DECOMPOSE_MAX_DEPTH = 4
-
-/**
  * Derive the read-time status of a task that owns children.
  *
  * The rule follows the tracker's own renderer for parents that carry a raw

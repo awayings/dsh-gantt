@@ -43,10 +43,9 @@ focus — DSH then materializes no snapshot. With a focus it emits:
 - 内部 id：{id}
 - 标题：{title}
 - 描述：{description}            ← omitted entirely when empty
-- 层级：第 {depth} 层（上限 4 层）
+- 层级：第 {depth} 层
 - 状态：{status}
 - 完成标准：{doneWhen | （未填写）}
-- 可以继续拆解。 | 已达层级上限，不能再拆解。
 - 直接子任务：... | 无
 ## 任务轨迹（会话与轮次）
 - {action} · 会话 {label} · 第 {turn} 轮 · {at}：{detail}
@@ -64,10 +63,9 @@ focused row with `当前聚焦`; it is built by walking `parentId` up to the roo
 | 内部 id | `focus.id` | raw UUID |
 | 标题 | `focus.title` | as stored |
 | 描述 | `focus.description` | omitted when empty; a multi-line value continues under the item with two leading spaces per line |
-| 层级 | `depthOf(tasks, focus.id)` | root counts as depth 1; compared with `DECOMPOSE_MAX_DEPTH` (4) |
+| 层级 | `depthOf(tasks, focus.id)` | root counts as depth 1 |
 | 状态 | `focus.status` | `STATUS_LABELS`; unknown vocabulary falls back to the raw value |
 | 完成标准 | `focus.doneWhen` | `（未填写）` when empty |
-| 拆解提示 | derived from the depth | `可以继续拆解` or `已达层级上限` |
 | 直接子任务 | `focus.children` | one indented row per child with its `ref`/number, title, and optional `doneWhen` |
 
 ### Trajectory section

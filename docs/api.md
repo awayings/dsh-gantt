@@ -1044,12 +1044,12 @@ Behavior:
   child title, its detail is `description || doneWhen`, its `source` is `task`,
   its `sourceRef` is `task:<childId>`, and it is appended to the end of that
   day's order.
-- The parent's depth is checked first: decomposing a parent already at the
-  4-level cap is a `400` with `decompose would exceed 4 levels`.
+- The parent's children are appended after the existing ones; there is no
+  depth check and no depth cap.
 - Writes happen in one `BEGIN IMMEDIATE` transaction, and every child is
   validated before the first write: an invalid child or plan leaves no partial
   tree and no partial block.
-- `400` for validation failures (title, dates, status, links, depth, more than
+- `400` for validation failures (title, dates, status, links, more than
   100 children); `404` for an unknown parent id.
 
 ## Schedule a node
@@ -1374,8 +1374,8 @@ Read the task context for the calling conversation.
 The conversation id comes from the tool execution context, not from an
 argument. When the conversation has a focused task the markdown contains the
 chain from the track root to that task (kind, status, `doneWhen` per row), the
-task's dotted id, internal id, title, description (omitted when empty), depth
-(and whether the 4-level cap has been reached), its status and `doneWhen`, and
+task's dotted id, internal id, title, description (omitted when empty), depth,
+its status and `doneWhen`, and
 its direct children. It also
 includes a `## 任务轨迹（会话与轮次）` section listing recent trajectory events
 newest first, each with the full session id and turn, so the model can see how
@@ -1405,9 +1405,9 @@ Create child tasks under one task.
 
 Returns `{ ok: true, message: string }` listing the created children with their
 dotted ids and `doneWhen`. The store enforces the same rules as
-`POST /api/gantt/task/decompose`: the 4-level cap, at most 100 children, valid
-dates/status, and one atomic transaction. The call records a `decompose` event
-on the parent and a `create` event on each child.
+`POST /api/gantt/task/decompose`: at most 100 children, valid dates/status, and
+one atomic transaction; nesting depth is unlimited. The call records a
+`decompose` event on the parent and a `create` event on each child.
 
 ### `gantt_update_task`
 
@@ -1538,7 +1538,6 @@ All failures are JSON with a `4xx`/`5xx` status:
 | `400` | invalid tags | `tags must be an array`, `tags[0] must be a string`, `tags[0] must not be empty`, `tags must have at most 20 entries` |
 | `400` | invalid tag query | `tags[0] must not be empty`, `tags[0] must be at most 40 characters`, `tags must have at most 20 entries`, `mode must be one of any, and` |
 | `400` | hierarchy violation | `a task cannot be its own parent`, `a task cannot move under one of its descendants` |
-| `400` | decomposition depth cap | `decompose would exceed 4 levels` |
 | `400` | invalid plan/import/context/brief input | `date must be a YYYY-MM-DD date`, `date is not a valid calendar day`, `dir must be an absolute path`, `notes must be at most 500 characters`, `limit must be an integer from 1000 to 60000` |
 | `400` | invalid focus input | `sessionId is required`, `sessionId must be at most 200 characters` |
 | `400` | invalid trajectory input | `limit must be an integer from 1 to 100`, `sessionId must be at most 200 characters` |

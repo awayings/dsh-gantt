@@ -94,7 +94,7 @@ describe('POST /api/gantt/task/decompose', () => {
     })
   })
 
-  it('requires an id and maps validation and depth failures to 400', async () => {
+  it('requires an id and maps validation failures to 400', async () => {
     const { routes } = start()
     expect((await invoke(routes, ROUTES.decompose, { children: [] })).payload).toEqual({ ok: false, error: 'id is required' })
     const parent = await createTask(routes, { title: 'Parent' })
@@ -104,9 +104,9 @@ describe('POST /api/gantt/task/decompose', () => {
     const child = await createTask(routes, { title: 'Child', parentId: parent.id })
     const grandchild = await createTask(routes, { title: 'Grandchild', parentId: child.id })
     const deep = await createTask(routes, { title: 'Deep', parentId: grandchild.id })
-    const tooDeep = await invoke(routes, ROUTES.decompose, { id: deep.id, children: [{ title: 'One more' }] })
-    expect(tooDeep.status).toBe(400)
-    expect(tooDeep.payload.error).toBe('decompose would exceed 4 levels')
+    const deepened = await invoke(routes, ROUTES.decompose, { id: deep.id, children: [{ title: 'One more' }] })
+    expect(deepened.status).toBe(200)
+    expect(deepened.payload.children[0].number).toBe(`${deep.number}.1`)
     const badPlan = await invoke(routes, ROUTES.decompose, { id: parent.id, children: [{ title: 'c', plan: { date: 'nope' } }] })
     expect(badPlan.status).toBe(400)
     expect(badPlan.payload.error).toBe('children[0].plan.date must be a YYYY-MM-DD date')

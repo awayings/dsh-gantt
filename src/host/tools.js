@@ -361,7 +361,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.decompose,
-      description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），最多 4 层、单次最多 100 个。写入会自动记录本会话 id 与轮次索引。',
+      description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），单次最多 100 个，层级不设上限。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,

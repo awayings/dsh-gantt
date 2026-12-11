@@ -5,7 +5,7 @@
 
 export { todayIso } from './clock.js'
 export { computeBrief } from './tree/brief.js'
-export { DECOMPOSE_MAX_DEPTH, buildTree, deriveSummaryStatus, flattenTree, summarize } from './tree/build.js'
+export { buildTree, deriveSummaryStatus, flattenTree, summarize } from './tree/build.js'
 export { TAG_MODES, filterTreeByTags, matchesTagFilter, normalizeTagMode } from './tree/tag-filter.js'
 export { CONTEXT_DEFAULT_LIMIT, CONTEXT_MAX_LIMIT, CONTEXT_MIN_LIMIT, renderContextDocument } from './tree/context.js'
 export { renderTreeOverview } from './tree/overview.js'

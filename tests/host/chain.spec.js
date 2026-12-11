@@ -82,7 +82,8 @@ describe('focus chain helpers', () => {
     expect(lines).toContain('## 当前聚焦任务（拆解对象）')
     expect(lines).toContain(`- 内部 id：${task.id}`)
     expect(lines).toContain(`- 完成标准：${task.doneWhen}`)
-    expect(lines).toContain('- 可以继续拆解。')
+    expect(lines).toContain('- 层级：第 3 层')
+    expect(lines.some(line => line.includes('上限'))).toBe(false)
     expect(lines).toContain('- 直接子任务：无')
   })
 
@@ -116,7 +117,7 @@ describe('focus chain helpers', () => {
     expect(plainLines.filter(line => line === '')).toHaveLength(1)
   })
 
-  it('renders children with their standards and marks the depth cap', () => {
+  it('renders children with their standards at any depth', () => {
     store.create({ title: 'Root', kind: 'track' })
     const level2 = store.create({ title: 'Node', parentId: store.tree()[0].id })
     const level3 = store.create({ title: 'Task', parentId: level2.id })
@@ -125,7 +126,7 @@ describe('focus chain helpers', () => {
     const tasks = /** @type {TreeTaskNode[]} */ (store.tree())
     const focus = /** @type {TreeTaskNode} */ (findFocus(tasks, leaf.id))
     const lines = renderFocusDetail(tasks, focus)
-    expect(lines).toContain('- 已达层级上限，不能再拆解。')
+    expect(lines).toContain('- 层级：第 4 层')
     expect(lines).toContain('- 直接子任务：')
     expect(lines).toContain('  - 1.1.1.1.1 Child with standard（完成标准：Proof）')
     const fake = /** @type {any} */ ({ id: 'y', title: 'Empty', kind: 'task', status: 'odd', ref: '', number: '7', doneWhen: '', parentId: null, children: [{ id: 'z', title: 'No ref child', ref: '', number: '7.1', doneWhen: '', kind: 'task', status: 'todo', parentId: 'y', children: [] }, { id: 'w', title: 'Ref child', ref: 'C1', number: '7.2', doneWhen: '', kind: 'task', status: 'todo', parentId: 'y', children: [] }] })

@@ -398,7 +398,7 @@ task, exactly like the in-process `gantt_create_task` tool. Returns
 
 Each child needs `title` and a verifiable `doneWhen`; `description`,
 `estimate`, `category`, `landing`, `inspiration`, and `status` are optional.
-The tree is capped at four levels, so a task at depth 4 cannot be decomposed.
+Nesting depth is unlimited; only the 100-children-per-call cap remains.
 Returns `{ "ok": true, "parent": { … }, "children": [ … ] }`. Read
 `get_task_context` first: a decomposition needs the ancestor chain and the
 background the parent carries, which a title alone does not provide.

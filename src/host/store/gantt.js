@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { GanttError } from '../errors.js'
-import { DECOMPOSE_MAX_DEPTH, LINK_TYPES, TASK_KINDS, addDays, buildTree, computeBrief, deriveSummaryStatus, flattenTree, materializeTracker, matchesTagFilter, normalizeTagMode, parseLinks, parseLinksJson, slotForStart, summarize, todayIso } from '../tree.js'
+import { LINK_TYPES, TASK_KINDS, addDays, buildTree, computeBrief, deriveSummaryStatus, flattenTree, materializeTracker, matchesTagFilter, normalizeTagMode, parseLinks, parseLinksJson, slotForStart, summarize, todayIso } from '../tree.js'
 import { collectReadyTasks } from '../tree/ready.js'
 import { renderTaskContext } from '../tree/task-context.js'
 import { AGENT_SELECT, INSERT_AGENT, UPDATE_AGENT, agentNameMap, mergeAgentFields, normalizeAgentFields, normalizeAgentFilter, normalizeAgentName } from './agents.js'
@@ -561,7 +561,6 @@ export class GanttStore {
     const parent = this.requireRow(id)
     const parentNode = /** @type {TaskNode} */ (this.getNode(id))
     const parentRef = parentNode.ref === '' ? parentNode.number : parentNode.ref
-    if (parentNode.number.split('.').length >= DECOMPOSE_MAX_DEPTH) throw new GanttError('decompose would exceed 4 levels')
     if (!Array.isArray(children) || children.length === 0) throw new GanttError('children must be a non-empty array')
     if (children.length > 100) throw new GanttError('a decompose may create at most 100 children')
     const fallbackDate = planDate === undefined || planDate === null || planDate === '' ? null : assertDate(planDate, 'planDate')

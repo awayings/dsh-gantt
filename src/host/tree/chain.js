@@ -4,7 +4,7 @@
 // sees exactly the context the user selected in the sidebar panel.
 
 import { sessionDisplay } from '../../shared/session.js'
-import { DECOMPOSE_MAX_DEPTH, flattenTree } from '../tree.js'
+import { flattenTree } from '../tree.js'
 
 /** @typedef {import('../tree.js').TreeTaskNode} TreeTaskNode */
 
@@ -104,11 +104,10 @@ export function renderFocusDetail(tasks, focus, agentNames = new Map()) {
     `- 内部 id：${focus.id}`,
     `- 标题：${focus.title}`,
     ...(description === '' ? [] : [`- 描述：${description.split(/\r?\n/).join('\n  ')}`]),
-    `- 层级：第 ${depth} 层（上限 ${DECOMPOSE_MAX_DEPTH} 层）`,
+    `- 层级：第 ${depth} 层`,
     `- 状态：${STATUS_LABELS[focus.status] ?? focus.status}`,
     ...(focus.operatorId === '' ? [] : [`- 操作人：${agentNames.get(focus.operatorId) ?? focus.operatorId}`]),
     `- 完成标准：${focus.doneWhen === '' ? '（未填写）' : focus.doneWhen}`,
-    depth >= DECOMPOSE_MAX_DEPTH ? '- 已达层级上限，不能再拆解。' : '- 可以继续拆解。',
   ]
   if (focus.children.length === 0) {
     lines.push('- 直接子任务：无')
