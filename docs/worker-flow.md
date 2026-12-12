@@ -120,7 +120,7 @@ One command re-syncs both deployments from the host that holds the token:
 
 ```sh
 bash k3s-lab/dsh/sync-workers.sh            # drift check -> both installers -> verify
-bash k3s-lab/dsh/sync-workers.sh --check    # report drift, write nothing
+bash k3s-lab/dsh/sync-workers.sh --check    # report drift, write nothing (drift -> exit 1)
 bash k3s-lab/dsh/sync-workers.sh --parallel # both at once
 ```
 
