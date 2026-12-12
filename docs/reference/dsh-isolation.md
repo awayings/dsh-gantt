@@ -4,7 +4,8 @@
 > DeepSeek Harness(以及 `/data/dsh-home/profiles/web` 里装的插件)的内部行为,给迁移与
 > 多角色分家做依据。它不描述 `dsh-gantt` 本身,也不构成兼容性承诺。
 >
-> 写成于 2026-12-02,依据本机 `/data/app/node_modules/@deepseek-ai/` 的安装版本与
+> 写成于 2026-12-02,2026-12-07 补了第三节各层的源码复核(persona、`KEY.md` 注入、`AGENTS.md`
+> 链、personal 工作区、MCP 隔离),依据本机 `/data/app/node_modules/@deepseek-ai/` 的安装版本与
 > `/data/dsh-home/profiles/web/node_modules/` 下的插件。**行号会漂移**,事实以源码为准;
 > 本文每条结论后面都标了出处,方便以后重验。
 
@@ -135,6 +136,11 @@ preset 选择的记录写进会话日志(`agent-preset/selected`),之后想换�
 
 ## 三、可见性三层
 
+这一节换一条分类轴:第二节按「隔离键 × 是否常驻」排,这里按「**token 什么时候花出去**」分。
+三层 = 三种进入上下文的方式:常驻 = 注册进 `PromptContext` 每轮自动渲染;按需 = 调工具时正文才进来;
+看不见 = 没有任何受支持通道够得到。末尾每项都附**本会话实证**(2026-12-07「各层记忆隔离性分析」,
+cwd `/data/home/ws-plugin`,session `4a4224e6-3887-4545-abe1-75fe3b5f0db2`)。
+
 ### 3.1 每轮常驻(付 token)
 
 1. 系统提示词(persona + 工具说明,含 gantt 的六件套)
@@ -142,6 +148,158 @@ preset 选择的记录写进会话日志(`agent-preset/selected`),之后想换�
 3. skill **目录**(只有 `name` + `description`,不含正文)
 4. `AGENTS.md` 链(用户全局链 + 项目链,各 64KB 预算)
 5. gantt:`gantt:protocol` 静态段 + `gantt:focus` 聚焦链路(有聚焦任务时)
+
+#### 3.1.1 persona 从哪读(2026-12-07 复核)
+
+上面第 1 条的 persona 不是从某个 `persona.md` 读的,是一条 **patch → config → section** 的链:
+
+| 环节 | 位置 | 事实 |
+|---|---|---|
+| 段位与注册 | `dsh-system-prompt/lib/index.js:10-46,216-244` | Config 持 `personaPrefix` / `personaSuffix`,注册成 `deployment:persona-prefix`(order **0**)与 `deployment:persona-suffix`(order **10200**);另有固定的 `harness:identity`(order -1000)= "You are an AI agent powered by DeepSeek Harness." |
+| 全局默认值 | `dsh-base/cordis.patch.yml:528-531` → `dsh-web-app/cordis.patch.yml:17-20` | base 是空串,web bundle 覆盖成 `You are a coding agent powered by the {{model}} model.`;`{{model}}` 渲染时替换成当前模型 |
+| 用户覆盖 | `/data/dsh-home/profiles/web/cordis.patch.yml` | 本profile **没有** `system-prompt` 行,所以走 web bundle 默认 |
+| preset 遮蔽 | `dsh-persona/lib/index.js:35-47` | preset 里挂 `dsh-persona`,用**同名 section** 注册,覆盖而不是追加(不会重复)。`standard`/`ptc` preset 各带同一句 prefix(`dsh-web-app/presets/standard.patch.yml:11-14`);`gantt-long-run` 带自己的「你是甘特长城分发者…」(`dsh-gantt/cordis.patch.yml:29-30`,可读副本 `docs/long-run-persona.md`);`minimal` 用 `complete: true` 把整份提示词换成一句 persona |
+
+所以「人格跟着 preset 走」(第一节第 24 行)的出处在此:改人格要么改 profile patch(全局,重启生效),
+要么在 preset 里挂 `dsh-persona`(重开会话生效)。**AGENTS.md 不是人格**,它是「规矩」,热加载。
+
+**本会话实证**:系统提示词里先是固定的 `harness:identity`,接着是
+`You are a coding agent powered by the go-free model.` —— `{{model}}` 被解析成当前模型
+`go-free`(profile patch 的 `agent-default-model`,`cordis.patch.yml:18-22`)。本会话无聚焦任务,
+`gantt:protocol` 静态段仍在,`gantt:focus` 缺席。
+
+**本会话实证(其余常驻项)**:
+
+- `memory:snapshot`:注入的是 `key` 桶 `ab59bdbac583`(`/data/home/ws-plugin`)的 5 条 dsh-gantt
+  约定;全局 `user`/`memory` 实际为空(`USER.md` 1 字节、`MEMORY.md` 不存在),但段照样注册。
+- skill 目录:清单里有 12 项(`codex-cli-calling`、`dsh-doc`…),每项只有 name+description;
+  为查 persona 我才用 `skill` 工具把 `dsh-doc` 正文拉进来。
+- `AGENTS.md`:本会话出现 `Additional instructions from: dsh-gantt/AGENTS.md` —— 读到
+  `dsh-gantt/docs/reference/**` 后增量注入的(第五节第 8 条),我没有 `cd`。
+
+#### 3.1.2 5 条约定怎么对上 KEY.md(2026-12-07 复核)
+
+不是「另外一份记忆」,就是那个桶里的 `KEY.md` 文件,原文逐条搬进快照:
+
+| 环节 | 位置 | 事实 |
+|---|---|---|
+| 桶名 | `dsh-memory-evolve/lib/store.js:481-483,589-610` | `projectHash(cwd) = sha1(cwd).digest('hex').slice(0,12)` → `ab59bdbac583`;`locate('key', agent)` → `memories/projects/<hash>/KEY.md`,`project` 轨同目录但写 `MEMORY.md` |
+| 读取 | `store.js:712-715,784-788` | `entriesOf('key')` → `readRaw` 读 `readFileSync(path, 'utf8')` → `parseEntries` 按 `\n§\n` 切段 |
+| 快照 | `dsh-memory-evolve/lib/index.js:597-632` | `keyAgent = agent?.session?.header?.cwd ? agent : undefined`;无 cwd 直接没有这段;按分支过滤后每条 `- ` 开头渲染 |
+| 显示 | `store.js:185-194` | 全量注入时剥掉 `[summary:…]`(身份证 `[id:…]` 也剥),所以上下文里看到的是日期 + 正文,不是文件里的摘要标记 |
+
+**本会话实证**:`KEY.md` 共 13 行、5 段(§ 在第 3/6/9/12 行),快照里就是 5 条 bullet,
+顺序和日期一一对应:
+
+| KEY.md 行 | 快照条目开头 |
+|---|---|
+| 1–2 | `[2026-11-14] dsh-gantt 日常开发不走 PR…` |
+| 4–5 | `[2026-11-16] dsh 插件注册助手工具时…` |
+| 7–8 | `[2026-11-17] dsh-gantt 的 MCP worker 契约…` |
+| 10–11 | `[2026-11-17] dsh-gantt 线上形态…` |
+| 13 | `[2026-11-17] dsh-gantt 客户端 markdown 渲染…` |
+
+前 4 条文件里带 `[summary:…]`,注入时被剥掉;第 5 条没有摘要标记。本会话 cwd 不是 git
+仓库(第四节第 225 行),`gitBranch` 返回 `undefined` → 不做分支过滤、5 条全进;
+若带 `[branch:…]` 标记则只在当前分支命中时进(`store.js:79-92`,`index.js:600-605`)。
+同目录的 `KEY-archive.md` 与 `MEMORY.md` **不注入**——前者是归档,后者是 project 轨。
+
+#### 3.1.3 AGENTS.md 链怎么处理(2026-12-07 复核)
+
+这条链由 `dsh-agent-instructions` 插件管,和 persona、和记忆轨都是**不同机制**:
+它不是系统提示词的一个 section,而是插件合成的 user 角色 `<system-reminder>` 消息。
+
+| 环节 | 位置 | 事实 |
+|---|---|---|
+| 配置 | `dsh-agent-instructions/lib/index.js:16-31`;base `cordis.patch.yml:307-310`、web preset `presets/cordis.patch.yml:18-21` | 候选文件 `AGENTS.md`、`CLAUDE.md` + `.local` 覆盖;根标记 `.git`;`maxBytes` 每条链 65536(用户全局链、项目链各一份,不是共享一份) |
+| 基线 | `index.js:721-750,830-878,1318-1390` | 用户全局根(`$DSH_HOME/AGENTS.md`、`$AGENTS_HOME/AGENTS.md`)+ `findProjectRoot`(向上找 `.git`,找不到回退 cwd)到 cwd 的 `ancestorChain`,每个目录按候选名探测;`session/event` 首轮进基线,格式 `Instructions from: <path>` |
+| 预算/去重 | `index.js:477-509,794-820,326-459` | 内容 trim 后同组重复只留最早;超预算先省掉更宽泛的,再截最具体的,输出 `omitted/truncated` 标记 |
+| 动态增量 | `index.js:1264,1285-1296,1463-1518` | `tools/result` 只对 `read`/`write`/`edit` 且带 `file_path` 的执行生效;取 touched path 相对 cwd 的下级目录 `descendantDirsBetween` |
+| 增量渲染 | `index.js:258-291,1096-1256` | 新增 = `Additional instructions from: <path>`;改动 = `Updated instructions from: <path>`;删除 = `Instructions removed: <path>`;按 digest/version 跳过未变文件,渲染进 `agent.inbox` 下一步 |
+| 优先级 | `index.js:124,257-267` | 「more specific instructions take precedence」;不覆盖 system/developer/直接用户指令;用户全局的写「apply to all work」,项目目录的写「apply to work under `<scope>`」 |
+
+**本会话实证**:cwd `/data/home/ws-plugin` 本身无 `.git`,`findProjectRoot` 回退 cwd,
+而 cwd 根部没有 `AGENTS.md`/`CLAUDE.md`,两个用户全局根也没有该文件 → **基线链为空**。
+上一轮我用 `read`/`grep` 碰了 `dsh-gantt/docs/reference/**`,触到 `dsh-gantt` 下级目录,
+于是 `descendantDirsBetween` 把 `dsh-gantt/AGENTS.md` 加进 scope,下一轮前合成那条
+`Additional instructions from: dsh-gantt/AGENTS.md` —— 这就是你看到的整段注入,
+它**不是**因为改了 persona,也不是因为 `cd`(工作目录投影没动)。
+
+#### 3.1.4 personal 工作区的 `AGENTS.md` / `README.md` 会不会触发(2026-12-07 复核)
+
+结论:**两者都不会在本会话触发**;把会话 cwd 换成 `/data/home/personal`,
+也只有 `AGENTS.md` 会作为基线自动注入,`README.md` 永远不是指令候选。
+
+| 情形 | `personal/AGENTS.md` | `personal/README.md` |
+|---|---|---|
+| 本会话(cwd=`/data/home/ws-plugin`) | 不进基线、不进增量 | 不进任何自动通道 |
+| cwd=`/data/home/personal` 的会话 | 基线命中(该工作区自身的规矩) | 仍不进自动通道,只能 `read` 按需看 |
+
+- **基线**:两个用户全局根由 `resolveDshHome()` / `resolveAgentsHome()` 给出,
+  实测为 `/data/dsh-home` 与 `/data/home/.agents`,固定探 `<root>/AGENTS.md`
+  (`index.js:161-178,555-572`),两个文件当前都不存在。项目链从 `findProjectRoot(cwd)`
+  到 cwd 逐目录探候选;本会话 cwd 无 `.git` → root 回退 ws-plugin,链里只有 ws-plugin,
+  personal 是**兄弟目录**不在链上。反过来,personal 自己有 `.git`,所以以它为 cwd 的
+  会话 root=personal,自然探到 `personal/AGENTS.md`(那份「每次开工先读 wiki/history」)。
+- **增量**:`tools/result` 只对 `read`/`write`/`edit` 的 `file_path` 取
+  `descendantDirsBetween(root=cwd, touchedPath)`;该函数算 `relative(cwd, dirname(touched))`,
+  一旦 `..` 开头就返回 `[]`(`index.js:684-690`)。所以本轮我 `read` 过
+  `/data/home/personal/AGENTS.md` 和 `README.md`,下一轮仍只注入 `dsh-gantt/AGENTS.md`,
+  没有 personal 的痕迹——**读别的工作区的文件不会把那边的规矩带过来**。
+- **`README.md`**:候选名只有 `AGENTS.md`、`CLAUDE.md` 及对应 `.local` 覆盖
+  (`index.js:16-18`),插件全文没有 README 这个候选;`personal/README.md:9`
+  写的「`AGENTS.md` 给 agent 的工作区指令(DSH 自动加载)」说的是前者,
+  不是 README 自身。README 只能作为普通文件在 3.2 层按需拉取。
+- **跨会话**:别的会话的 scopeMessages 不投影进来(3.3),所以即便 personal 会话
+  已经加载过它的 AGENTS.md,也不会漏到本会话。
+
+#### 3.1.5 MCP 工具/资源的隔离维度(2026-12-07 复核)
+
+结论:**MCP 默认没有工作区(cwd)隔离——它是 Host/profile 级全局能力**,所有工作区、
+所有会话、所有 preset 共用同一批服务器和工具。但「可见性」这一层可以按 scope 定制,
+preset 有几种有限手段,**做不到**「只有某个工作区才看得见某台 MCP 服务器」。
+
+**本会话实证**:`mcp__siyuan__*` 一串工具(`sql`/`block`/`search` 等)和
+`list_mcp_resources` / `list_mcp_resource_templates` / `read_mcp_resource` 常驻工具清单,
+来源是 profile 的 Host 级 `mcp-manager` 行(`profiles/web/cordis.patch.yml:144-153`,
+`servers.siyuan` 指向集群内 Service,token 走 `${credential:SIYUAN_API_TOKEN}`)。
+本会话 cwd=`/data/home/ws-plugin`、agent preset=`standard`;把 cwd 切到别处、读 personal
+的文件,这批工具一行没变——MCP 不读 `header.cwd`:三个 MCP 包源码里的 `cwd` 只作为
+stdio 子进程的工作目录字段出现(`dsh-mcp-client/lib/index.js:119,313,381`),与会话工作区无关。
+
+| 维度 | 由什么决定 | 隔离性 | 出处 |
+|---|---|---|---|
+| 服务器清单/连接 | `mcp-manager` 的 `config.servers`(profile,Settings 可写) | **全局**:一份 fleet 管所有会话/插件;插件也能 `register()` 自己的服务器,生命周期跟插件 | `dsh-mcp-manager/README.md:12,28,84-104` |
+| 工具命名 | `mcp__<serverName>__<tool>` | 同一 scope 内 `serverName` 唯一(重名后一个拒载);**不同 scope 可重名**,工具与传输各自隔离 | `dsh-mcp-client/README.md:78-84,119-122`;`lib/index.js:1409-1413,1473-1480` |
+| 工具可见性 | scope 链:注册在祖先 scope 的工具被所有后代 agent 继承;后代注册的对祖先不可见 | **按 agent scope**,不按 cwd | `dsh-scope/README.md:7-9,49-52`;`dsh-mcp-client/README.md:147` |
+| 资源发现/读取 | `dsh-mcp-resources` 三个共享工具 + 调用 agent scope 里的 server 名 | 共享工具按需出现;资源正文只在 `read_mcp_resource` 调用时进历史;无订阅、无自动注入 | `dsh-mcp-resources/README.md:12,34,38-40,118-124` |
+| 凭据 | `${credential:REF}` 走 profile 的 credentials provider | 全局共享;解析值在诊断里 `[redacted]`,轮换触发重连 | `dsh-mcp-manager/README.md:82`;`dsh-mcp-client/README.md:101-105` |
+| 服务端数据 | MCP 服务器自己实现 | **完全在 DSH 之外**:DSH 不按 cwd/工作区过滤 MCP 返回内容;siyuan 看得到哪些笔记本由 siyuan 自己决定 | 三个包的源码无 cwd 过滤(同上) |
+
+**preset 能定制什么(以及边界)**:
+
+1. **把 MCP 服务器放进 preset 的 `plugins`**:用一条普通 `dsh-mcp-client` 行
+   (`serverName` / transport / url),而不是 Host 的 `mcp-manager`。官方说明确:服务器只属于
+   一个 agent preset 而非整个 Host 时用前者;manager 只管全局面,preset 挂的静态实例既不
+   出现在 manager 列表也不受它治理(`dsh-mcp-manager/README.md:32,179`)。效果:**这批工具
+   只在该 preset 的 agent 可见**,`serverName` 与其他 scope 不冲突。注意静态 preset 的插件
+   挂在 preset scope(preset-registry README:56),同 preset 的所有会话共享,**不是每会话一份**。
+2. **按单个 Agent 隔离**:要 `ctx.agents.create({ setup })` 在 `agent.ctx` scope 里挂
+   mcp-client(`dsh-agent-loop/README.md:59-69`);不同 Agent scope 可复用同名 server,
+   工具与传输互不影响(`dsh-mcp-client/README.md:147`)。这是插件代码,**不是 preset YAML
+   配置项**——配置型 agent 没有 setup hook(agent-loop README:235)。
+3. **隐藏全局 MCP 工具**:preset 插件里调 `ctx.tools.restrict({ deny: ['mcp__siyuan__asset'] })`
+   (或 `allow` 白名单),只遮住该 scope 继承来的全局工具;mask 相交、scope 自己的注册豁免,
+   被点名的必须是全局/祖先已注册的工具名(`dsh-tools/README.md:86-88`;`lib/index.js:446-467`)。
+   仍需插件代码,preset YAML 没有 restriction 字段;被遮的工具不进模型工具清单,但服务器
+   连接本身还在(不是「断开服务器」)。
+4. **不能做的**:`isolate` 只控制服务实例(realm),不控制贡献可见性,且 provider 与消费者
+   必须在同一个 `cordis:group`,entry-local 的 isolate 不会传进 `agent.ctx`
+   (`composition-reference.md:18`;`preset-registry/README.md:58`)——它不是「让某 preset
+   看不到某 MCP」的开关。按服务器维度的工具 allow/deny 还在 dev note,未实现
+   (`dsh-mcp-manager/README.md:194`);资源订阅、MCP prompt 模板同样不支持。要让两个工作区
+   看到不同数据,只能由 MCP 服务器端按调用方做鉴权/投影,DSH 这一侧没有 workspace 维度的
+   MCP 过滤扳手。
 
 ### 3.2 按需拉取(调工具才付)
 
@@ -154,13 +312,35 @@ preset 选择的记录写进会话日志(`agent-preset/selected`),之后想换�
 // daily / project memory (per-turn proactive writes — never injected, see renderSnapshot)
 ```
 
+写进 `project`/`daily` 是**每轮主动做**的(我们每轮收尾写 daily+project 就是它),但写进去 ≠ 读出来。
+
+**本会话实证**:`projects/ab59bdbac583/MEMORY.md` 已 280 条,`daily/2026-12-07.md` 也在写,
+但两者都不在上下文里;要 `memory list target=project|daily` 才看得到。这轮为回答 persona 问题,
+按需调用了 `read`(三份 `cordis.patch.yml` / `index.js`)、`grep`、`skill`(dsh-doc)、`memory`、`dtodo list`
+——这些正文和结果只在工具返回那一刻才计费。
+
 ### 3.3 结构性看不见
 
 - 别的 cwd 的 `key` / `project`(除非 `bash cat`,无受支持通道)
 - 别的会话的历史(除非解包 session JSONL)
 - 别的 preset 才挂的工具(工具集来自 preset 组合)
+- 别的 scope 的 MCP server(per-preset / per-agent 的 `dsh-mcp-client` 工具只在自己 scope 链可见)
 - 别的 projectRoot 的 skills(发现器只读 cwd 对应的那一个 projectRoot)
 - 没有 cwd 的会话:**完全没有 `key` 注入**(`index.js:597` 的 `keyAgent` 直接是 `undefined`)
+
+**本会话实证**:
+
+- 别的 cwd:`/data/home/personal` 的 `key` 在 `5ecdded47249` 桶,本会话 `memory target=key`
+  只会解析到 `ab59bdbac583`,**没有**「指定别的桶」的参数。
+- 别的会话历史:本会话前几轮的结论只因压缩摘要才留在上下文里;看别的会话要解包
+  `/data/dsh-home/sessions/--data-home-ws-plugin--/<id>/session.v4.jsonl.zstd`。
+- 别的 preset 才挂的工具:`gantt_agents` / `gantt_delegate` 与 scoped knowledge 两件套只
+  `gantt-long-run` preset 挂,本会话工具清单里没有。
+- MCP 不按工作区分:本会话的 `mcp__siyuan__*` 来自 Host 全局 mcp-manager,换工作区/换 preset
+  (只要还是这个 profile)仍在;反过来,per-preset / per-agent 的 MCP 工具不会漏进别的 scope。
+- 别的 projectRoot 的 skills:`/data/home/personal/.dsh/skills` 的 `llm-wiki`、`hermes-history`
+  不在本会话目录里(第四节的对照表就是活证据)。
+- 本会话有 cwd `/data/home/ws-plugin`,所以 `key` 常驻;无 cwd 的会话连这段都没有。
 
 ---
 
@@ -309,15 +489,36 @@ preset 选择的记录写进会话日志(`agent-preset/selected`),之后想换�
 | 快照只注入 user/memory/key | `index.js:546-640`(key 取 `header.cwd`,:597) |
 | project/daily 从不注入 | `index.js:83` |
 | `header.cwd` 的读取点 | `index.js:597,1207,1389,1437,1804` |
+| `entriesOf(key)` 读 `KEY.md` + `\n§\n` 切段 | `store.js:39,53-58,712-715,784-788`;`KEY.md` 路径见 `store.js:589-610` |
+| 全量注入剥 `[summary:…]`/`[id:…]` | `store.js:185-194`;`index.js:613-632` |
+| `[branch:…]` 过滤与无分支全放行 | `store.js:79-92`;`index.js:597-605` |
 | dtodo 四轨路径 | `todo.js:14-20,177-191` |
 | `findProjectRoot`(标记 `.git`,找不到回退 cwd) | `dsh-agent-instructions/lib/index.js:16,649-657` |
 | `ancestorChain` | `dsh-agent-instructions/lib/index.js:664-677` |
+| AGENTS 基线发现(用户全局根 + 目录链 + `.local`) | `dsh-agent-instructions/lib/index.js:16-31,721-750,830-878` |
+| AGENTS 增量(`read`/`write`/`edit` touch → 下级目录) | `dsh-agent-instructions/lib/index.js:1285-1296,1096-1127,1463-1518` |
+| AGENTS 渲染(基线 `Instructions from:` / 增量 `Additional instructions from:`) | `dsh-agent-instructions/lib/index.js:141-142,257-291,326-335` |
+| AGENTS `maxBytes` 65536(每条链) | `dsh-base/cordis.patch.yml:307-310`;`dsh-web-app/presets/cordis.patch.yml:18-21` |
+| 指令候选只有 AGENTS/CLAUDE(+`.local`),无 README | `dsh-agent-instructions/lib/index.js:16-18` |
+| 用户全局根 = DSH_HOME / AGENTS_HOME,文件名固定 `AGENTS.md` | `dsh-agent-instructions/lib/index.js:161-178,555-572` |
+| `descendantDirsBetween` 越出 cwd 返回空(兄弟工作区不触发) | `dsh-agent-instructions/lib/index.js:684-690` |
 | skills 六层根与 rank | `dsh-skill-filesystem/lib/index.js:160-173` |
 | preset 首轮锁 | `dsh-agent-preset-registry/lib/index.js:766-775` |
 | 子 agent 继承 preset | `dsh-subagent/lib/index.js:294` |
 | fork 不能另选 preset | `dsh-subagent/lib/index.js:3270` |
 | 子 agent 的 `cwd` 覆写 | `dsh-tool-subagent/lib/index.js:369,456` |
 | `cd` 只改投影 | `dsh-tool-working-directory/lib/index.js:41`、`dsh-api-session-controller/lib/index.js:3183-3186` |
+| persona=`personaPrefix`/`personaSuffix` 两段,段号 0/10200 | `dsh-system-prompt/lib/index.js:10-46,216-244` |
+| 全局 persona 默认值(web bundle) | `dsh-web-app/cordis.patch.yml:17-20`(base 空值见 `dsh-base/cordis.patch.yml:528-531`) |
+| preset 用同名 section 遮蔽 persona | `dsh-persona/lib/index.js:35-47` |
+| gantt-long-run 的 dispatcher persona | `dsh-gantt/cordis.patch.yml:29-30`,可读副本 `docs/long-run-persona.md` |
+| MCP 全局面:一份 mcp-manager fleet 管所有会话/工作区,preset 静态实例不受治理 | `dsh-mcp-manager/README.md:12,28,32,84-104,179` |
+| MCP scoping:`serverName` 按 scope 预留,不同 scope 可重名 | `dsh-mcp-client/lib/index.js:1409-1413,1473-1480`;`README.md:147` |
+| MCP 资源:共享工具按需、server 名从 caller scope 解析、无订阅 | `dsh-mcp-resources/README.md:12,34,38-40,118-124` |
+| scope 继承:后代看祖先贡献,反向不行;scope 不是沙箱 | `dsh-scope/README.md:7-9,49-52` |
+| `tools.restrict({allow/deny})` 遮全局工具,需 scoped ctx、mask 相交 | `dsh-tools/README.md:86-88`;`lib/index.js:446-467` |
+| preset 插件挂 preset scope,agent scope 为子;`isolate` 只控服务实例 realm | `dsh-agent-preset-registry/README.md:56-58`;`composition-reference.md:18` |
+| MCP 包无 cwd/工作区过滤(`cwd` 仅 stdio 子进程字段) | `dsh-mcp-client/lib/index.js:119,313,381` |
 
 ---
 

@@ -52,8 +52,10 @@ plugin documentation and not a compatibility contract.
 
 [reference/dsh-isolation.md](reference/dsh-isolation.md) (Chinese, like the notes
 above) maps what each capability is keyed on — cwd, project root, session, git
-branch, preset — and what is resident in context versus read on demand, then
-applies it to separating one person's roles across three workspaces.
+branch, preset — and what is resident in context versus read on demand, with
+per-layer source checks for persona, `KEY.md` injection, the `AGENTS.md` chain
+and MCP scoping, then applies it to separating one person's roles across three
+workspaces.
 
 ## Contributing
 
