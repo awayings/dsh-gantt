@@ -26,7 +26,7 @@ and a feature tour.
 | [deployment.md](deployment.md) | operators | Deploying the two units of one release tarball: k3s same-Pod sidecar (topology, PVC layout, first install, sidecar-only vs full upgrade, rollback, schema contract), health checks, Claude Code/Codex client setup, token rotation, troubleshooting, legacy systemd appendix |
 | [remote-exec.md](remote-exec.md) | contributors, operators | The safety-gated SSH wrapper for host-side steps: guard rules, audit log, redaction, tests, and the Claude Code HTTP integration it serves |
 | [compatibility.md](compatibility.md) | maintainers | The compatibility contract: the supported DSH set and its record, harness seams with evidence (optional tools, right-rail sidebar, and systemPrompt services), rules, known limitations, and the re-verification pointer |
-| [schema-migrations.md](schema-migrations.md) | maintainers, operators | Schema history v2→v11: the data layers, per-version upgrade notes, and the copy/verify steps for an older database |
+| [schema-migrations.md](schema-migrations.md) | maintainers, operators | Schema history v2→v13: the data layers, per-version upgrade notes, and the copy/verify steps for an older database |
 | [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md) | maintainers | Re-verifying a DSH release: automated gate, seam re-read, compatibility checks, disposable-profile acceptance, GUI checklist, and the record plus contract update |
 | [notes/README.md](notes/README.md) | maintainers | Dated, append-only verification records and their index |
 | [personal-task-system.md](personal-task-system.md) | integrators, maintainers | The unified task tree and the system built on it: tracks/nodes/decomposed tasks, refs and provenance, state mapping, decomposition discipline, frontier/next, the daily 该动 report algorithm, predefined labels and manual tags, native-conversation assistant tools, task trajectory/protocol context, links, context export, deferred work |
@@ -40,7 +40,8 @@ pass or investigation, named `YYYY-MM-DD-<topic>.md`, never rewritten. The
 contract is [compatibility.md](compatibility.md); it is rewritten when a fact
 changes, and it points at the record that proved the fact. Plans that outlive a
 round go to `proposed/` on first use — the directory is not created ahead of
-need.
+need. Open plans: [proposed/2026-12-11-agent-dispatch-design.md](proposed/2026-12-11-agent-dispatch-design.md)
+— the outbox/daemon-transport design behind the remaining dispatch work.
 
 ## Reference notes
 

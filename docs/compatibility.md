@@ -21,7 +21,7 @@ symbols, never bundle line numbers.
 | --- | --- |
 | Verified DSH release | `0.2.2-rc.1` |
 | Last full acceptance | 2026-11-16 · plugin `1.5.0` · Node `v24.22.2` · [record](notes/2026-11-16-dsh-0.2.2-rc.1.md) |
-| Installed on this host | dsh `0.2.2-rc.5` · plugin `1.8.9` · Node `v24.22.2` · [partial pass](notes/2026-11-30-dsh-0.2.2-rc.5.md) |
+| Installed on this host | dsh `0.2.2-rc.5` · plugin `1.9.0` · Node `v24.22.2` · [partial pass at `1.8.9`](notes/2026-11-30-dsh-0.2.2-rc.5.md) |
 | Seams re-read | 2026-11-30 · dsh `0.2.2-rc.5` · [partial pass](notes/2026-11-30-dsh-0.2.2-rc.5.md) |
 | Re-verify | [runbooks/dsh-upgrade.md](runbooks/dsh-upgrade.md) |
 
