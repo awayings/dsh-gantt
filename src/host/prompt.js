@@ -10,7 +10,9 @@
 // prefix stays stable while the focus moves.
 
 import { agentNameMap } from './store/agents.js'
-import { findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
+import { knowledgeForFocus } from './store/knowledge.js'
+import { flattenTree } from './tree.js'
+import { findFocus, focusChain, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 
@@ -42,9 +44,71 @@ export const PROTOCOL_SECTION = `## 甘特图任务协议
 
 收尾回复用点号编号（如 1.2.1）引用任务，说明状态变化与新增子任务；需要回看历史时使用 \`gantt_context\` 里的任务轨迹（会话 id + 轮次）。`
 
+/** Content code points one injected knowledge entry renders, the most entries
+ * one focus injects, and the block's total budget: knowledge is background, so
+ * it must stay a bounded share of the prompt, never the bulk of it. */
+const KNOWLEDGE_ENTRY_CHARS = 240
+const KNOWLEDGE_MAX_ENTRIES = 5
+const KNOWLEDGE_MAX_CHARS = 1200
+
+/** Cut one entry body to {@link KNOWLEDGE_ENTRY_CHARS} code points.
+ * @param {string} content
+ * @returns {string}
+ */
+function knowledgeExcerpt(content) {
+  const chars = [...content]
+  return chars.length <= KNOWLEDGE_ENTRY_CHARS ? content : `${chars.slice(0, KNOWLEDGE_ENTRY_CHARS).join('')}…`
+}
+
+/** Render the knowledge a focus pulls in: entries linked to the focused task,
+ * its nearest ancestor next, and entries sharing a tag with the chain — so the
+ * material a conversation needs when it reaches a task arrives without asking.
+ * Returns [] when the store holds nothing for this focus, which keeps the
+ * snapshot byte-identical for every conversation that has no such knowledge.
+ * @param {GanttStore} store
+ * @param {import('./tree.js').TreeTaskNode[]} tasks
+ * @param {import('./tree.js').TreeTaskNode} focus
+ * @returns {string[]}
+ */
+function renderKnowledgeContext(store, tasks, focus) {
+  const chain = focusChain(tasks, focus)
+  /** @type {import('./store/knowledge.js').KnowledgeEntry[]} */
+  let entries
+  try {
+    entries = knowledgeForFocus(store, {
+      taskIds: chain.map(task => task.id).reverse(),
+      tags: [...new Set(chain.flatMap(task => task.tags))],
+      limit: KNOWLEDGE_MAX_ENTRIES,
+    })
+  } catch {
+    // Supplementary context must never fail prompt assembly for the request.
+    return []
+  }
+  if (entries.length === 0) return []
+  const labels = new Map(flattenTree(tasks).map(task => [task.id, task.ref === '' ? task.number : task.ref]))
+  const lines = [
+    '',
+    '## 相关任务知识（随聚焦自动注入）',
+    '> 以下条目按当前聚焦任务、其上级链路与标签从知识库带出；与本轮无关时忽略。',
+  ]
+  let used = 0
+  for (const entry of entries) {
+    // A linked entry always names a task in the tree: deletion unlinks the
+    // entry (task_id NULL) instead of removing it, so the label lookup holds.
+    const linked = entry.taskId === null ? '标签匹配' : `任务 ${labels.get(entry.taskId)}`
+    const head = `- [${entry.kind}] ${entry.title}（${linked} · ${entry.createdAt.slice(0, 10)}）`
+    const body = `  ${knowledgeExcerpt(entry.content).split(/\r?\n/).join('\n  ')}`
+    if (used > 0 && used + head.length + body.length > KNOWLEDGE_MAX_CHARS) break
+    lines.push(head, body)
+    used += head.length + body.length
+  }
+  return lines
+}
+
 /** Render the automatic background context for one conversation: the focused
- * task's ancestor chain, its own detail, and its recent trajectory. Returns ''
- * when the conversation has no focus, so DSH materializes no snapshot.
+ * task's ancestor chain, its own detail, the knowledge the focus pulls in, and
+ * its recent trajectory. Returns '' when the conversation has no focus, so DSH
+ * materializes no snapshot.
  * @param {GanttStore} store
  * @param {unknown} sessionId
  * @returns {string}
@@ -67,6 +131,7 @@ export function renderFocusContext(store, sessionId) {
     '# 甘特图聚焦上下文',
     ...renderFocusChain(tasks, focus),
     ...renderFocusDetail(tasks, focus, agentNameMap(store.listAgents({ limit: 100 }))),
+    ...renderKnowledgeContext(store, tasks, focus),
     '',
     '## 任务轨迹（会话与轮次）',
     ...(events.length === 0 ? ['（暂无会话记录）'] : renderTrajectory(events)),

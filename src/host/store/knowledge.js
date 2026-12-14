@@ -195,3 +195,41 @@ export function queryKnowledge(store, query) {
   const entries = rows.map(row => ({ ...row, tags: parseTagsJson(row.tags) }))
   return tag === undefined ? entries : entries.filter(entry => entry.tags.includes(tag))
 }
+
+/** What one focus reaches in the knowledge store: the tasks whose chain the
+ * conversation is working under, newest task first, plus the tags they carry.
+ * @typedef {{ taskIds: string[], tags?: string[], limit: number }} FocusKnowledgeScope */
+
+/** Knowledge entries a focused conversation receives without asking: what is
+ * linked to the focused task itself, then to its nearest ancestors, then
+ * anything sharing one of their tags. Nearest first is the whole point — the
+ * more specific the task, the more specific the knowledge — so this reads one
+ * bounded query per chain rung through the validated {@link queryKnowledge}
+ * and never grows a query of its own.
+ * @param {GanttStore} store
+ * @param {FocusKnowledgeScope} scope
+ * @returns {KnowledgeEntry[]}
+ */
+export function knowledgeForFocus(store, scope) {
+  const { taskIds, tags = [], limit } = scope
+  /** @type {KnowledgeEntry[]} */
+  const entries = []
+  const seen = new Set()
+  for (const taskId of taskIds) {
+    for (const entry of queryKnowledge(store, { taskId, limit })) {
+      seen.add(entry.id)
+      entries.push(entry)
+    }
+    if (entries.length >= limit) return entries.slice(0, limit)
+  }
+  const wanted = new Set(tags)
+  if (wanted.size === 0) return entries.slice(0, limit)
+  for (const entry of queryKnowledge(store, { limit: MAX_QUERY_LIMIT })) {
+    if (seen.has(entry.id)) continue
+    if (!entry.tags.some(tag => wanted.has(tag))) continue
+    seen.add(entry.id)
+    entries.push(entry)
+    if (entries.length >= limit) break
+  }
+  return entries.slice(0, limit)
+}

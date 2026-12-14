@@ -58,10 +58,12 @@ export function depthOf(tasks, taskId) {
   return depth
 }
 
-/** Render the focused task's chain from its track root down to the task itself.
+/** The focused task's ancestor chain, root first and the focus last; a parent
+ * cycle stops the walk. Shared by the chain renderer and the knowledge
+ * injection, so both agree on what the focus reaches.
  * @param {TreeTaskNode[]} tasks @param {TreeTaskNode} focus
- * @returns {string[]} */
-export function renderFocusChain(tasks, focus) {
+ * @returns {TreeTaskNode[]} */
+export function focusChain(tasks, focus) {
   const byId = new Map(flattenTree(tasks).map(task => [task.id, task]))
   /** @type {TreeTaskNode[]} */
   const chain = []
@@ -75,6 +77,14 @@ export function renderFocusChain(tasks, focus) {
     const parentId = current.parentId
     current = typeof parentId === 'string' && parentId !== '' ? byId.get(parentId) : undefined
   }
+  return chain
+}
+
+/** Render the focused task's chain from its track root down to the task itself.
+ * @param {TreeTaskNode[]} tasks @param {TreeTaskNode} focus
+ * @returns {string[]} */
+export function renderFocusChain(tasks, focus) {
+  const chain = focusChain(tasks, focus)
   const lines = ['## 聚焦任务链路（从支线根到聚焦任务）']
   for (const [index, task] of chain.entries()) {
     const ref = task.ref === '' ? task.number : task.ref

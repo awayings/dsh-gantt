@@ -7,7 +7,7 @@ user add instructions without editing the plugin:
 | Surface | Runtime name / entry | Rendered by | Read from |
 | --- | --- | --- | --- |
 | Static protocol section | `gantt:protocol`, order `700` | `PROTOCOL_SECTION` (`src/host/prompt.js`) | constant text |
-| Dynamic focus context | `gantt:focus`, order `530` | `renderFocusContext` (`src/host/prompt.js`) | `focus`, `tasks`, `task_events` |
+| Dynamic focus context | `gantt:focus`, order `530` | `renderFocusContext` (`src/host/prompt.js`) | `focus`, `tasks`, `task_events`, `knowledge_entries` |
 | `gantt_context` tool result | assistant tool | `contextMarkdown` (`src/host/tools.js`) | same tables, plus the tree stats |
 | Workbench prompt editor | client panel | `GanttWorkbench` (`src/client/pages/workbench.js`) | user input |
 
@@ -48,6 +48,10 @@ focus — DSH then materializes no snapshot. With a focus it emits:
 - 卡在 {number}：{title}（{reason}）   ← only when blockedBy is set
 - 完成标准：{doneWhen | （未填写）}
 - 直接子任务：... | 无
+## 相关任务知识（随聚焦自动注入）
+> 以下条目按当前聚焦任务、其上级链路与标签从知识库带出；与本轮无关时忽略。
+- [{kind}] {title}（任务 {ref} · {YYYY-MM-DD}）
+  {content | 240 code points then …}
 ## 任务轨迹（会话与轮次）
 - {action} · 会话 {label} · 第 {turn} 轮 · {at}：{detail}
 ```
@@ -69,6 +73,28 @@ focused row with `当前聚焦`; it is built by walking `parentId` up to the roo
 | 卡在 … | `focus.blockedBy` | omitted when null; a blocked leaf names itself, a rolled-up blocked parent names the blocking leaf; an empty reason omits the brackets |
 | 完成标准 | `focus.doneWhen` | `（未填写）` when empty |
 | 直接子任务 | `focus.children` | one indented row per child with its `ref`/number, title, and optional `doneWhen` |
+
+### Injected knowledge
+
+A conversation that reaches a task also receives what the knowledge table already
+knows about it — this is the event-triggered half of the store: the directory the
+conversation runs in says nothing, the focused task says everything.
+
+`knowledgeForFocus` (`src/host/store/knowledge.js`) reads the chain from the
+focused task outward: the entries linked to the task itself, then to its nearest
+ancestor, and finally any unlinked entry sharing a tag with the chain. Nearest
+first is the rule — the more specific the task, the more specific the knowledge.
+The scan reuses `queryKnowledge`, so validation, ordering, and the query limit
+stay in one place; the tag pass is a single newest-`MAX_QUERY_LIMIT` scan and is
+skipped when the chain carries no tags.
+
+The block is omitted entirely when nothing matches, so a conversation whose focus
+has no knowledge keeps a byte-identical snapshot. When it renders, it is bounded
+three ways: at most five entries, 240 code points per body, and 1200 characters
+for the whole block — knowledge is background and must not crowd out the task
+itself. Entries read `标签匹配` when they are unlinked, and a linked entry always
+names the task it hangs on (a deleted task unlinks its entries instead of
+removing them). A failing read yields no block and never fails prompt assembly.
 
 ### Trajectory section
 
@@ -208,7 +234,9 @@ Follow these rules so a new field reaches every surface consistently:
    `src/host/tree/build.js`. Values that can be computed — numbers, rollups,
    labels — stay derived at read time; never persist them.
 2. **Choose one surface.** Ancestor rows belong in `renderFocusChain`; fields of
-   the focused task belong in `renderFocusDetail`. Do not repeat the same field
+   the focused task belong in `renderFocusDetail`; anything pulled from another
+   table belongs in its own bounded renderer (`renderKnowledgeContext`), because
+   a cross-table read must never be able to grow the snapshot without a cap. Do not repeat the same field
    in both: the runtime context is re-sent on every snapshot change and should
    stay compact.
 3. **Rendering rules.** Empty optional values must omit their whole line (no

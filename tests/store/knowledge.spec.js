@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { GanttStore, SCHEMA_VERSION } from '../../src/host/store.js'
-import { KNOWLEDGE_KINDS, MAX_QUERY_LIMIT, queryKnowledge, saveKnowledge } from '../../src/host/store/knowledge.js'
+import { KNOWLEDGE_KINDS, MAX_QUERY_LIMIT, knowledgeForFocus, queryKnowledge, saveKnowledge } from '../../src/host/store/knowledge.js'
 import { expectGanttError, makeTempDir, removeTempDir } from '../helpers/gantt.js'
 
 let store
@@ -198,5 +198,41 @@ describe('knowledge schema migration', () => {
 
   it('exposes the three entry kinds', () => {
     expect(KNOWLEDGE_KINDS).toEqual(['lesson', 'feedback', 'note'])
+  })
+})
+
+describe('knowledgeForFocus', () => {
+  it('reads the nearest task first, then a tag match, never twice', () => {
+    const { track, task } = seedTask()
+    save({ title: 'Track lesson', content: 'Track scope.', taskId: track.id, tags: ['deploy'] })
+    save({ title: 'Focus lesson', content: 'Task scope.', taskId: task.id, tags: ['deploy'] })
+    save({ title: 'Tag only', content: 'Tag scope.', tags: ['deploy'] })
+    save({ title: 'Other tag', content: 'Other scope.', tags: ['tax'] })
+    const entries = knowledgeForFocus(store, { taskIds: [task.id, track.id], tags: ['deploy'], limit: 8 })
+    expect(entries.map(entry => entry.title)).toEqual(['Focus lesson', 'Track lesson', 'Tag only'])
+  })
+
+  it('stops at the limit before scanning by tag', () => {
+    const { track, task } = seedTask()
+    save({ title: 'Track lesson', content: 'Track scope.', taskId: track.id })
+    save({ title: 'Focus lesson', content: 'Task scope.', taskId: task.id })
+    save({ title: 'Tag only', content: 'Tag scope.', tags: ['deploy'] })
+    const entries = knowledgeForFocus(store, { taskIds: [task.id, track.id], tags: ['deploy'], limit: 1 })
+    expect(entries.map(entry => entry.title)).toEqual(['Focus lesson'])
+  })
+
+  it('never scans by tag when the chain carries none', () => {
+    const { task } = seedTask()
+    save({ title: 'Tag only', content: 'Tag scope.', tags: ['deploy'] })
+    expect(knowledgeForFocus(store, { taskIds: [task.id], limit: 8 })).toEqual([])
+  })
+
+  it('fills the remaining slots from tag matches and stops at the limit', () => {
+    const { task } = seedTask()
+    save({ title: 'First tag', content: 'A.', tags: ['deploy'] })
+    save({ title: 'Second tag', content: 'B.', tags: ['deploy'] })
+    save({ title: 'Third tag', content: 'C.', tags: ['deploy'] })
+    const entries = knowledgeForFocus(store, { taskIds: [task.id], tags: ['deploy'], limit: 2 })
+    expect(entries.map(entry => entry.title)).toEqual(['Third tag', 'Second tag'])
   })
 })

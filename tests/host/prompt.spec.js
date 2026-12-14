@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GanttStore } from '../../src/host/store.js'
 import { PROTOCOL_SECTION, installPrompt, renderFocusContext } from '../../src/host/prompt.js'
+import { saveKnowledge } from '../../src/host/store/knowledge.js'
 
 let store
 
@@ -144,5 +145,109 @@ describe('prompt registration', () => {
     installPrompt(ctx, store)
     const disposers = [sectionDispose, contextDispose]
     expect(disposers.every(dispose => typeof dispose === 'function')).toBe(true)
+  })
+})
+
+describe('focused task knowledge injection', () => {
+  /** The rendered knowledge bullets, in order. */
+  function knowledgeBullets(text) {
+    const start = text.indexOf('## 相关任务知识')
+    if (start === -1) return []
+    return text.slice(start).split('\n').filter(line => line.startsWith('- ['))
+  }
+
+  it('adds no section when the store holds nothing for the focus', () => {
+    focusTask()
+    expect(renderFocusContext(store, 'session-a')).not.toContain('## 相关任务知识')
+  })
+
+  it('injects the entry linked to the focused task, with its task label and date', () => {
+    const { task } = focusTask()
+    saveKnowledge(store, { kind: 'lesson', title: 'Pull the rows first', content: 'The weekly table is the only source.', taskId: task.id })
+    const text = renderFocusContext(store, 'session-a')
+    expect(text).toContain('## 相关任务知识（随聚焦自动注入）')
+    expect(text).toContain('与本轮无关时忽略')
+    const bullets = knowledgeBullets(text)
+    expect(bullets).toHaveLength(1)
+    expect(bullets[0]).toContain('Pull the rows first')
+    expect(bullets[0]).toContain(`任务 ${task.number}`)
+    expect(bullets[0]).toMatch(/· \d{4}-\d{2}-\d{2}）$/)
+    expect(text).toContain('The weekly table is the only source.')
+  })
+
+  it('orders the focused task before its ancestor, whatever the write order', () => {
+    const { track, task } = focusTask()
+    saveKnowledge(store, { title: 'Track lesson', content: 'Applies to the whole track.', taskId: track.id })
+    saveKnowledge(store, { title: 'Focus lesson', content: 'Applies to this task.', taskId: task.id })
+    const bullets = knowledgeBullets(renderFocusContext(store, 'session-a'))
+    expect(bullets).toHaveLength(2)
+    expect(bullets[0]).toContain('Focus lesson')
+    expect(bullets[1]).toContain('Track lesson')
+    expect(bullets[1]).toContain('任务 T1')
+  })
+
+  it('injects an unlinked entry sharing a tag with the chain and labels it', () => {
+    const { task } = focusTask()
+    store.update(task.id, { tags: ['deploy'] })
+    saveKnowledge(store, { kind: 'note', title: 'Deploy window', content: 'Ship after 20:00.', tags: ['deploy'] })
+    saveKnowledge(store, { kind: 'note', title: 'Unrelated note', content: 'Never shown.', tags: ['tax'] })
+    saveKnowledge(store, { kind: 'note', title: 'Untagged note', content: 'Never shown either.' })
+    const text = renderFocusContext(store, 'session-a')
+    const bullets = knowledgeBullets(text)
+    expect(bullets).toHaveLength(1)
+    expect(bullets[0]).toContain('Deploy window')
+    expect(bullets[0]).toContain('标签匹配')
+    expect(text).not.toContain('Unrelated note')
+    expect(text).not.toContain('Untagged note')
+  })
+
+  it('skips the tag scan when the chain carries no tags', () => {
+    focusTask()
+    saveKnowledge(store, { title: 'Tagged note', content: 'Hidden without a task tag.', tags: ['deploy'] })
+    expect(renderFocusContext(store, 'session-a')).not.toContain('Tagged note')
+  })
+
+  it('caps the entries at five and keeps a long body inside the excerpt length', () => {
+    const { task } = focusTask()
+    for (let index = 0; index < 6; index += 1) {
+      saveKnowledge(store, { title: `Lesson ${index}`, content: `Body ${index}`, taskId: task.id })
+    }
+    const bullets = knowledgeBullets(renderFocusContext(store, 'session-a'))
+    expect(bullets).toHaveLength(5)
+    expect(renderFocusContext(store, 'session-a')).not.toContain('Lesson 0')
+
+    const long = 'x'.repeat(241)
+    saveKnowledge(store, { title: 'Long lesson', content: long, taskId: task.id })
+    const text = renderFocusContext(store, 'session-a')
+    expect(text).toContain(`${'x'.repeat(240)}…`)
+    expect(text).not.toContain(long)
+  })
+
+  it('stops adding entries once the block budget is spent', () => {
+    const { task } = focusTask()
+    for (let index = 0; index < 5; index += 1) {
+      saveKnowledge(store, { title: `Bulk ${index}`, content: `${index}${'y'.repeat(239)}`, taskId: task.id })
+    }
+    const bullets = knowledgeBullets(renderFocusContext(store, 'session-a'))
+    expect(bullets.length).toBeGreaterThan(0)
+    expect(bullets.length).toBeLessThan(5)
+  })
+
+  it('keeps prompt assembly alive when the knowledge read fails', () => {
+    const { task } = focusTask()
+    const db = store.db
+    saveKnowledge(store, { title: 'Hidden', content: 'Unreadable.', taskId: task.id })
+    Object.defineProperty(store, 'db', {
+      configurable: true,
+      get: () => ({
+        prepare: (sql) => {
+          if (sql.includes('knowledge_entries')) throw new Error('knowledge read failed')
+          return db.prepare(sql)
+        },
+      }),
+    })
+    const text = renderFocusContext(store, 'session-a')
+    expect(text).toContain('## 当前聚焦任务（拆解对象）')
+    expect(text).not.toContain('## 相关任务知识')
   })
 })
