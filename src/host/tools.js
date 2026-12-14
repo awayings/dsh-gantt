@@ -10,9 +10,16 @@ import { createHash } from 'node:crypto'
 import { GanttError } from './errors.js'
 import { flattenTree } from './tree.js'
 import { agentNameMap } from './store/agents.js'
+import { suggestLanding } from './tree/classify.js'
 import { STATUS_LABELS, findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
+/** @typedef {import('./tree/classify.js').LandingDecision} LandingDecision */
+/** @typedef {import('./tree/classify.js').LandingEmpty} LandingEmpty */
+/** @typedef {import('./tree/classify.js').LandingRow} LandingRow */
+/** Rendered landing labels of one call: point number or ref, ancestor chain,
+ * and title, by internal id.
+ * @typedef {{ labelOf: (id: string) => string, chainOf: (id: string) => string, titleOf: (id: string) => string }} LandingLabels */
 /** @typedef {{ name: string, description: string, parameters: Record<string, unknown>,
  * output: { schema: Record<string, unknown>, render: (args: unknown, value: any) => any[] },
  * execute: (args: any, exec: any) => Promise<unknown> }} GanttTool */
@@ -25,6 +32,7 @@ export const TOOL_NAMES = {
   track: 'gantt_track',
   createTask: 'gantt_create_task',
   capture: 'gantt_capture',
+  suggestLanding: 'gantt_suggest_landing',
 }
 
 /** Digest of the last context a conversation read, keyed by session id. An
@@ -127,9 +135,11 @@ export function resolveTaskId(store, value) {
  * @param {GanttStore} store
  * @param {unknown} sessionId
  * @param {import('./session-titles.js').SessionTitles | null} titles
+ * @param {string} [forTitle] one-line title of new work: appends the landing
+ * suggestion to the no-focus overview
  * @returns {Promise<string>}
  */
-async function contextMarkdown(store, sessionId, titles) {
+async function contextMarkdown(store, sessionId, titles, forTitle) {
   const snapshot = store.snapshot()
   const tasks = snapshot.tasks
   const focus = findFocus(tasks, typeof sessionId === 'string' ? store.focusOf(sessionId) : null)
@@ -151,8 +161,37 @@ async function contextMarkdown(store, sessionId, titles) {
       '',
       store.treeOverview().markdown,
     )
+    if (forTitle !== undefined && forTitle.trim() !== '') {
+      const decision = suggestLanding(store.listRows(), { title: forTitle })
+      lines.push('', '## 落点建议（for ' + forTitle + '）', ...landingAdviceLines(store, decision))
+    }
   }
   return lines.join('\n')
+}
+
+/**
+ * The landing advice block shared by gantt_context's `for` appendix and the
+ * gantt_suggest_landing tool.
+ * @param {GanttStore} store
+ * @param {import('./tree/classify.js').LandingDecision | import('./tree/classify.js').LandingEmpty} decision
+ * @returns {string[]}
+ */
+function landingAdviceLines(store, decision) {
+  if (decision.decision === 'empty') return ['- 任务树为空，无法判定落点。']
+  const labels = landingLabels(store)
+  const attach = decision.attachId
+  if (decision.decision === 'reuse') {
+    return [`- 近重复：${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 已覆盖此工作（${decision.reason}），直接 gantt_track 到它或改标题。`]
+  }
+  if (['ambiguous', 'line', 'orphan'].includes(decision.decision)) {
+    const candidates = landingCandidateLines(decision, labels)
+    return [`- ${decision.decision === 'orphan' ? '无强归属' : '无法唯一判定'}（${decision.reason}）：`, ...candidates.map(line => `- ${line}`)]
+  }
+  const asChild = decision.decision === 'child'
+  return [
+    `- 判定：${asChild ? `挂到 ${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 下作为其子任务` : `挂到 ${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 下与 ${labels.labelOf(decision.scores.best.id)} 并列`}${decision.decisive ? '' : '（建议，需确认）'}（${decision.reason}）。`,
+    ...landingCandidateLines(decision, labels).map(line => `- 备选 ${line}`),
+  ]
 }
 
 /**
@@ -188,12 +227,25 @@ function updateTask(store, args, exec) {
   for (const field of ['title', 'description', 'status', 'progress', 'doneWhen', 'blockedReason']) {
     if (args[field] !== undefined) patch[field] = args[field]
   }
+  /** @type {string | null} */
+  let moveToLabel = null
+  if (typeof args.moveTo === 'string' && args.moveTo.trim() !== '') {
+    patch.parentId = resolveTaskId(store, args.moveTo)
+    moveToLabel = taskLabel(/** @type {any} */ (store.getNode(/** @type {string} */ (patch.parentId))))
+  }
   if (Object.keys(patch).length === 0) throw new GanttError('nothing to update')
   const origin = originOf(exec, args.summary)
+  // A move reports the label the caller referenced plus the slot the task
+  // took, so the message stays meaningful with either numbering.
+  const beforeLabel = moveToLabel === null
+    ? ''
+    : taskLabel(/** @type {any} */ (store.getNode(id)))
   const task = store.update(id, patch, origin)
   if (task === null) throw new GanttError(`task ${id} was not found`, 404)
   const recorded = origin === undefined ? '' : ' 已自动记录会话与轮次索引。'
-  return { ok: true, message: `已更新 ${task.ref === '' ? task.number : task.ref} ${task.title}：状态 ${STATUS_LABELS[task.status] ?? task.status}，进度 ${task.progress}%。${recorded}` }
+  const label = moveToLabel === null ? taskLabel(task) : `${beforeLabel} → ${taskLabel(task)}`
+  const moved = moveToLabel === null ? '' : `，已移动到 ${moveToLabel} 下`
+  return { ok: true, message: `已更新 ${label} ${task.title}：状态 ${STATUS_LABELS[task.status] ?? task.status}，进度 ${task.progress}%${moved}。${recorded}` }
 }
 
 /**
@@ -213,6 +265,138 @@ export function resolveTarget(store, args, exec) {
 }
 
 /**
+ * The explicit-or-focused reference a write targets, or null when neither is
+ * given — the caller then runs the landing classifier.
+ * @param {GanttStore} store
+ * @param {any} args
+ * @param {any} exec
+ * @returns {string | null}
+ */
+function explicitTarget(store, args, exec) {
+  if (typeof args.id === 'string' && args.id.trim() !== '') return resolveTaskId(store, args.id)
+  const sessionId = sessionIdOf(exec)
+  const focus = sessionId === '' ? null : store.focusOf(sessionId)
+  return focus
+}
+
+/**
+ * The landing decision for a no-focus write: the new work's own words scored
+ * against the whole tree. `track` has no title, so the round summary is the
+ * query.
+ * @param {GanttStore} store
+ * @param {any} args
+ * @param {'track' | 'create' | 'capture'} purpose
+ * @returns {{ rows: LandingRow[], decision: LandingDecision | LandingEmpty }}
+ */
+function landingDecisionOf(store, args, purpose) {
+  const rows = store.listRows()
+  // `track` validated its summary is a non-blank string before landing.
+  const query = purpose === 'track'
+    ? { title: /** @type {string} */ (args.summary) }
+    : { title: args.title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration }
+  return { rows, decision: suggestLanding(rows, query) }
+}
+
+/**
+ * Rendered landing labels and ancestor chains for one call: a single flatten
+ * pass over the tree.
+ * @param {GanttStore} store
+ * @returns {LandingLabels}
+ */
+function landingLabels(store) {
+  const byId = new Map(flattenTree(store.tree()).map(node => [node.id, node]))
+  /** @param {string} id @returns {string} */
+  const labelOf = id => taskLabel(/** @type {any} */ (byId.get(id)))
+  /** @param {string} id @returns {string} */
+  const titleOf = id => /** @type {any} */ (byId.get(id)).title
+  /** @param {string} id @returns {string} */
+  const chainOf = (id) => {
+    /** @type {string[]} */
+    const titles = []
+    /** @type {string | null} */
+    let parentId = byId.get(id)?.parentId ?? null
+    while (parentId !== null) {
+      const node = /** @type {any} */ (byId.get(parentId))
+      titles.unshift(`${taskLabel(node)} ${node.title}`)
+      parentId = node.parentId
+    }
+    return titles.join(' → ')
+  }
+  return { labelOf, chainOf, titleOf }
+}
+
+/**
+ * The ≤3 candidate lines of a landing the classifier refuses to write on its
+ * own, each naming the exact re-call shape.
+ * @param {LandingDecision} decision
+ * @param {LandingLabels} labels
+ * @returns {string[]}
+ */
+function landingCandidateLines(decision, labels) {
+  const markers = ['①', '②', '③']
+  return decision.candidates.map((candidate, index) => {
+    const label = labels.labelOf(candidate.id)
+    const chain = labels.chainOf(candidate.id)
+    const where = chain === '' ? '' : `（${chain}）`
+    const shape = candidate.as === 'child'
+      ? `作为其子任务 → gantt_create_task 传 parent=${label}`
+      : `与 ${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))} 并列 → gantt_create_task 传 id=${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))}`
+    return `${markers[index]} ${label} ${labels.titleOf(candidate.id)}${where}（分数 ${candidate.score.toFixed(2)}）— ${shape}`
+  })
+}
+
+/**
+ * Refuse one write and hand the candidates back: this is round one ending
+ * without a write, so the model re-calls with the explicit parent or
+ * reference.
+ * @param {GanttStore} store
+ * @param {LandingDecision} decision
+ * @param {'track' | 'create' | 'capture'} purpose
+ * @returns {never}
+ */
+function landingRefusal(store, decision, purpose) {
+  const labels = landingLabels(store)
+  const head = decision.decision === 'reuse'
+    ? `树内已有 ${labels.labelOf(/** @type {string} */ (decision.attachId))} ${labels.titleOf(/** @type {string} */ (decision.attachId))} 覆盖此工作（${decision.reason}）：请直接 gantt_track 到它，或在标题里写出差异后重试。`
+    : decision.decision === 'orphan'
+      ? `全树没有覆盖此工作的节点（${decision.reason}）。可挂支线候选：`
+      : `本轮落点无法唯一判定，未写入（${decision.reason}）。候选：`
+  const lines = [head, ...landingCandidateLines(decision, labels)]
+  if (purpose !== 'track') {
+    lines.push(decision.decision === 'orphan'
+      ? '下一轮带 parent/id 重调本工具（gantt_capture 传 id），或请用户在工作台定位后告知点号。'
+      : '下一轮带 parent/id 重调本工具（gantt_capture 传 id）。')
+  } else {
+    lines.push('下一轮带 id 重调 gantt_track；如属新工作，改用 gantt_create_task / gantt_capture 落地。')
+  }
+  throw new GanttError(lines.join('\n'), decision.decision === 'reuse' ? 409 : 400)
+}
+
+/**
+ * One landed write: the created node under the decided attach, with the
+ * landing reason recorded in the trajectory.
+ * @param {GanttStore} store
+ * @param {string} attachId
+ * @param {Record<string, unknown>} fields
+ * @param {{ sessionId: string, turn: number | null } | undefined} origin
+ * @param {string} reason
+ * @returns {any}
+ */
+function createUnderLanding(store, attachId, fields, origin, reason) {
+  const created = /** @type {import('./tree.js').TaskNode} */ (store.create({ parentId: attachId, ...fields }))
+  store.recordOrigin(created.id, 'create', origin, `落地判定：${reason}`)
+  if (origin !== undefined) {
+    store.recordTrack({
+      taskId: attachId,
+      sessionId: origin.sessionId,
+      turn: origin.turn,
+      detail: `auto-landing ${taskLabel(created)} ${created.title}`,
+    })
+  }
+  return created
+}
+
+/**
  * Rendered label of one task: its external ref, else its point number.
  * @param {any} node
  * @returns {string}
@@ -223,40 +407,71 @@ function taskLabel(node) {
 
 /**
  * Record the current round against a task without writing the task tree.
+ * Without a reference and a focus, the round summary itself picks the task:
+ * a decisive classifier match records against the best node, everything else
+ * hands the candidates back for an explicit re-call.
  * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
  * @returns {{ ok: boolean, message: string }}
  */
 function track(store, args, exec) {
-  const taskId = resolveTarget(store, args, exec)
   const summary = typeof args.summary === 'string' ? args.summary.trim() : ''
   if (summary === '') throw new GanttError('summary is required')
+  const explicit = explicitTarget(store, args, exec)
+  let taskId = explicit
+  /** @type {LandingDecision | null} */
+  let landed = null
+  if (explicit === null) {
+    const { decision } = landingDecisionOf(store, args, 'track')
+    if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
+    if (!decision.decisive) landingRefusal(store, decision, 'track')
+    landed = decision
+    taskId = decision.scores.best.id
+  }
   const event = store.recordTrack({ taskId, sessionId: sessionIdOf(exec), turn: currentTurn(exec), detail: summary })
   const task = /** @type {any} */ (store.getNode(event.taskId))
   const recorded = event.turn === null ? '轮次未知' : `第 ${event.turn} 轮`
-  return { ok: true, message: `已记录本轮与 ${taskLabel(task)} ${task.title} 的关联（${recorded}）。` }
+  const reason = landed === null ? '' : `（按内容最贴合：${landed.reason}）`
+  return { ok: true, message: `已记录本轮与 ${taskLabel(task)} ${task.title} 的关联（${recorded}）${reason}。` }
 }
 
 /**
  * Capture an unshaped idea as a new child of the reference/focused task: no
  * completion standard, no schedule — just a title plus the words that sparked
  * it (required), kept verbatim in `inspiration`. Shaping (a doneWhen, real
- * dates) happens later, when the idea is picked up.
+ * dates) happens later, when the idea is picked up. Without a reference and a
+ * focus, the landing classifier decides the container.
  * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
  * @returns {{ ok: boolean, message: string }}
  */
 function capture(store, args, exec) {
-  const containerId = resolveTarget(store, args, exec)
+  const title = typeof args.title === 'string' ? args.title.trim() : ''
+  const inspiration = typeof args.inspiration === 'string' ? args.inspiration.trim() : ''
+  if (inspiration === '') throw new GanttError('inspiration is required')
+  if (title === '') throw new GanttError('title is required')
+  const explicit = explicitTarget(store, args, exec)
+  /** @type {LandingDecision | null} */
+  let landed = null
+  /** @type {string} */
+  let containerId
+  if (explicit !== null) {
+    containerId = explicit
+  } else {
+    const { decision } = landingDecisionOf(store, args, 'capture')
+    if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
+    if (decision.decision === 'reuse') landingRefusal(store, decision, 'capture')
+    if (!decision.decisive) landingRefusal(store, decision, 'capture')
+    landed = decision
+    containerId = /** @type {string} */ (decision.attachId)
+  }
   const container = /** @type {any} */ (store.getNode(containerId))
   const origin = originOf(exec)
   // The verbatim words are the idea-tier marker — the Inspiration label and
   // the unshaped row both key on them — so a capture without them is not a
   // capture: the row would look like an ordinary task forever.
-  const inspiration = typeof args.inspiration === 'string' ? args.inspiration.trim() : ''
-  if (inspiration === '') throw new GanttError('inspiration is required')
   const created = /** @type {import('./tree.js').TaskNode} */ (store.create({
     parentId: containerId,
     title: args.title,
@@ -267,7 +482,9 @@ function capture(store, args, exec) {
   }))
   // create() records no origin of its own; write the trajectory explicitly and
   // leave a track event on the container so its workbench shows the capture.
-  store.recordOrigin(created.id, 'create', origin, `在 ${taskLabel(container)} 下捕捉灵感`)
+  store.recordOrigin(created.id, 'create', origin, landed === null
+    ? `在 ${taskLabel(container)} 下捕捉灵感`
+    : `落地判定 ${landed.decision}：${landed.reason}`)
   if (origin !== undefined) {
     store.recordTrack({
       taskId: containerId,
@@ -277,23 +494,29 @@ function capture(store, args, exec) {
     })
   }
   const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
+  const landedNote = landed === null ? '' : `（${landed.reason}）`
+  const landedPrefix = landed === null ? '已在' : '已按落地判定在'
   return {
     ok: true,
-    message: `已在 ${taskLabel(container)} ${container.title} 下捕捉灵感 ${taskLabel(created)} ${created.title}（未定型：灵感原话已记录，无完成标准，日期为占位）。${recorded}`,
+    message: `${landedPrefix} ${taskLabel(container)} ${container.title} 下捕捉灵感 ${taskLabel(created)} ${created.title}（未定型：灵感原话已记录，无完成标准，日期为占位）${landedNote}。${recorded}`,
   }
 }
 
 /**
- * Create a task appended as the last sibling of the reference/focused task.
+ * Create a task: as the last child of `parent`, as the last sibling of the
+ * `id` reference, or — with neither given in a no-focus conversation — where
+ * the landing classifier decides. A decisive landing writes directly and
+ * says why; anything else hands the candidates back.
  * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
  * @returns {{ ok: boolean, message: string }}
  */
 function createTask(store, args, exec) {
-  const referenceId = resolveTarget(store, args, exec)
+  const title = typeof args.title === 'string' ? args.title.trim() : ''
+  if (title === '') throw new GanttError('title is required')
   const origin = originOf(exec)
-  const created = store.createSibling(referenceId, {
+  const fields = {
     title: args.title,
     doneWhen: args.doneWhen,
     description: args.description,
@@ -301,12 +524,35 @@ function createTask(store, args, exec) {
     blockedReason: args.blockedReason,
     startDate: args.startDate,
     endDate: args.endDate,
-  }, origin)
-  const reference = /** @type {any} */ (store.getNode(referenceId))
+  }
+  if (typeof args.parent === 'string' && args.parent.trim() !== '') {
+    const parentId = resolveTaskId(store, args.parent)
+    const parent = /** @type {any} */ (store.getNode(parentId))
+    const created = createUnderLanding(store, parentId, fields, origin, `显式父容器 ${taskLabel(parent)}`)
+    const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
+    return { ok: true, message: `已在 ${taskLabel(parent)} ${parent.title} 下创建任务 ${taskLabel(created)} ${created.title}。${recorded}` }
+  }
+  const explicit = explicitTarget(store, args, exec)
+  if (explicit !== null) {
+    const referenceId = explicit
+    const created = store.createSibling(referenceId, fields, origin)
+    const reference = /** @type {any} */ (store.getNode(referenceId))
+    const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
+    return {
+      ok: true,
+      message: `已在 ${taskLabel(reference)} ${reference.title} 同级末尾创建任务 ${taskLabel(created)} ${created.title}。${recorded}`,
+    }
+  }
+  const { decision } = landingDecisionOf(store, args, 'create')
+  if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 parent/id 重调。')
+  if (decision.decision === 'reuse') landingRefusal(store, decision, 'create')
+  if (!decision.decisive) landingRefusal(store, decision, 'create')
+  const created = createUnderLanding(store, /** @type {string} */ (decision.attachId), fields, origin, `${decision.decision}：${decision.reason}`)
+  const attach = /** @type {any} */ (store.getNode(/** @type {string} */ (decision.attachId)))
   const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
   return {
     ok: true,
-    message: `已在 ${taskLabel(reference)} ${reference.title} 同级末尾创建任务 ${taskLabel(created)} ${created.title}。${recorded}`,
+    message: `已按落地判定在 ${taskLabel(attach)} ${attach.title} 下创建任务 ${taskLabel(created)} ${created.title}（${decision.reason}）。${recorded}`,
   }
 }
 
@@ -321,13 +567,14 @@ export function toolDefinitions(store, titles = null) {
   return [
     {
       name: TOOL_NAMES.context,
-      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹；未聚焦时只回第一层概览（每条支线连同子任务数与进行中/逾期统计），需要细节时传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可。拆解任务或回答任务问题前先调用它。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。',
+      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹；未聚焦时只回第一层概览（每条支线连同子任务数与进行中/逾期统计），需要细节时传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可。未聚焦且准备建新任务时，可传 for=一句话标题，会在概览后附上全树落点建议（写之前先看程序判定）。拆解任务或回答任务问题前先调用它。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           full: { type: 'boolean', description: '可选，强制返回完整上下文；默认树未变化时只回一行提示。' },
           id: { type: 'string', description: '可选，下钻父任务：内部 id、点号 id 或编号（如 1.12）；传入时返回该任务下一层的子任务概览，带「N 个子任务」后缀的条目可继续下钻。' },
+          for: { type: 'string', description: '可选，一句话标题：未聚焦时附上这块新工作的全树落点建议（gantt_suggest_landing 的同款判定）。' },
         },
       },
       output: {
@@ -342,13 +589,15 @@ export function toolDefinitions(store, titles = null) {
       async execute(args, exec) {
         // A drill-down read is a different document each call, so it bypasses
         // the unchanged-since-last-read shortcut, which only covers the
-        // default context.
+        // default context. A `for` landing suggestion is per-query the same
+        // way.
         if (typeof args.id === 'string' && args.id.trim() !== '') {
           return { ok: true, markdown: store.treeOverview(resolveTaskId(store, args.id)).markdown }
         }
-        const markdown = await contextMarkdown(store, exec?.agent?.session?.id, titles)
+        const forTitle = typeof args.for === 'string' ? args.for : ''
+        const markdown = await contextMarkdown(store, exec?.agent?.session?.id, titles, forTitle)
         const sessionId = sessionIdOf(exec)
-        if (args.full === true || sessionId === '') return { ok: true, markdown }
+        if (args.full === true || sessionId === '' || forTitle !== '') return { ok: true, markdown }
         const digest = createHash('sha256').update(markdown).digest('hex')
         if (lastContextBySession.get(sessionId) === digest) {
           return {
@@ -408,7 +657,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.update,
-      description: '更新一个甘特图任务的状态、进度、标题、描述或完成标准。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。',
+      description: '更新一个甘特图任务的状态、进度、标题、描述或完成标准。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -420,6 +669,7 @@ export function toolDefinitions(store, titles = null) {
           title: { type: 'string', description: '可选，新标题。' },
           description: { type: 'string', description: '可选，新描述（纯文本或 markdown，最多 4000 字符；传空字符串清空）。' },
           doneWhen: { type: 'string', description: '可选，新的完成标准。' },
+          moveTo: { type: 'string', description: '可选，移动到哪条支线或任务下：内部 id、点号 id 或编号（如 1 或 1.4.3）；任务会变成它的末位子任务，编号按新位置取槽位，其余任务编号不变。' },
           summary: { type: 'string', description: '可选，完成证据或更新说明（写入任务轨迹）。' },
         },
         required: ['id'],
@@ -439,7 +689,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.track,
-      description: '记录本轮到甘特图任务的轨迹关联：本轮没有任务树写入时用它收尾。不传 id 时默认使用本会话的聚焦任务；summary 写清本轮做了什么。写入会自动记录本会话 id 与轮次索引。',
+      description: '记录本轮到甘特图任务的轨迹关联：本轮没有任务树写入时用它收尾。不传 id 时默认使用本会话的聚焦任务；无聚焦时按 summary 内容在全树里找最贴合的任务，拿不准会回候选清单，下一轮带 id 重调。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -464,12 +714,13 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.createTask,
-      description: '在当前聚焦任务的同级末尾追加一个任务并写入任务树：编号取该任务在同级中的固定槽位，已有同级编号不变。不传 id 时默认使用本会话的聚焦任务；至少给出 title，建议同时给出可验证的 doneWhen。status 为 blocked 时必须同时给出 blockedReason。写入会自动记录本会话 id 与轮次索引。',
+      description: '创建一个任务并写入任务树，落点三选一：传 parent=容器 → 作为其末位子任务；传 id=参照任务 → 在其同级末尾追加（编号取固定槽位，已有同级编号不变）；两者都不传且本会话有聚焦 → 聚焦任务的同级。无聚焦且不传时由插件按标题在全树判定落点：判定唯一会直接写入并说明理由，拿不准会拒绝写入并回 ≤3 个候选，下一轮带 parent/id 重调。至少给出 title，建议同时给出可验证的 doneWhen。status 为 blocked 时必须同时给出 blockedReason。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', description: '参照任务：内部 id、点号 id 或编号（如 1.1.1）；省略时使用本会话的聚焦任务。' },
+          parent: { type: 'string', description: '父容器：内部 id、点号 id 或编号（如 1 或 1.4.3）；传入时新任务作为它的末位子任务，与 id 二选一。' },
+          id: { type: 'string', description: '参照任务：内部 id、点号 id 或编号（如 1.1.1）；新任务追加在其同级末尾。' },
           title: { type: 'string', description: '新同级任务的标题。' },
           doneWhen: { type: 'string', description: '可选，可验证的完成标准：做完了吗？怎么证明？' },
           description: { type: 'string', description: '可选，说明或备注。' },
@@ -495,7 +746,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.capture,
-      description: '把一条未定型的灵感捕捉进任务树：在 id 所指的支线或任务下创建子任务，不写完成标准、不排期（日期为占位），灵感原话放进 inspiration 字段，之后由人挑时间定型。与 gantt_create_task 的分工：create_task 是已定型任务（建议带 doneWhen），capture 是先落账后定型。不传 id 时默认捕捉到本会话聚焦任务之下。',
+      description: '把一条未定型的灵感捕捉进任务树：在 id 所指的支线或任务下创建子任务，不写完成标准、不排期（日期为占位），灵感原话放进 inspiration 字段，之后由人挑时间定型。与 gantt_create_task 的分工：create_task 是已定型任务（建议带 doneWhen），capture 是先落账后定型。不传 id 时默认捕捉到本会话聚焦任务之下；无聚焦时由插件按标题判定容器，拿不准会回候选清单，下一轮带 id 重调。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -519,6 +770,39 @@ export function toolDefinitions(store, titles = null) {
       },
       async execute(args, exec) {
         return capture(store, args, exec)
+      },
+    },
+    {
+      name: TOOL_NAMES.suggestLanding,
+      description: '预判一块新工作在任务树上的落点（只读，不写入）：传一句话标题（可加 doneWhen/description），返回全树判定——唯一时给出建议父容器与理由，并列时给出 ≤3 个候选（各自标明作为子任务还是同级），全树无覆盖时说明无强归属。无聚焦会话建任务前可先看它；直接调 gantt_create_task 不传 parent/id 也会走同一判定并自动落账。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          title: { type: 'string', description: '新工作的一句话标题。' },
+          doneWhen: { type: 'string', description: '可选，完成标准，词面会参与判定。' },
+          description: { type: 'string', description: '可选，补充说明，词面会参与判定。' },
+          inspiration: { type: 'string', description: '可选，灵感原话，词面以半权重参与判定。' },
+        },
+        required: ['title'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, markdown: { type: 'string' } },
+          required: ['ok', 'markdown'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.markdown }],
+      },
+      async execute(args, _exec) {
+        const title = typeof args.title === 'string' ? args.title.trim() : ''
+        if (title === '') throw new GanttError('title is required')
+        const decision = suggestLanding(store.listRows(), {
+          title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration,
+        })
+        const lines = [`# 落点建议（${title}）`, ...landingAdviceLines(store, decision)]
+        return { ok: true, markdown: lines.join('\n') }
       },
     },
   ]

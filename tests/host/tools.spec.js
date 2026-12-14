@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { GanttStore } from '../../src/host/store.js'
-import { TOOL_NAMES, registerTools, resolveTaskId, toolDefinitions } from '../../src/host/tools.js'
+import { TOOL_NAMES, registerTools, resolveTarget, resolveTaskId, toolDefinitions } from '../../src/host/tools.js'
 import { expectGanttError } from '../helpers/gantt.js'
 
 /** Assert an async tool rejection carries a GanttError status. */
@@ -41,10 +41,11 @@ function focusTask() {
 }
 
 describe('gantt assistant tools', () => {
-  it('defines the six model-facing tools with output schemas', () => {
+  it('defines the seven model-facing tools with output schemas', () => {
     const tools = toolDefinitions(store)
     expect(tools.map(entry => entry.name)).toEqual([
       TOOL_NAMES.context, TOOL_NAMES.decompose, TOOL_NAMES.update, TOOL_NAMES.track, TOOL_NAMES.createTask, TOOL_NAMES.capture,
+      TOOL_NAMES.suggestLanding,
     ])
     for (const entry of tools) {
       expect(typeof entry.description).toBe('string')
@@ -54,7 +55,7 @@ describe('gantt assistant tools', () => {
     const update = /** @type {any} */ (tool(tools, TOOL_NAMES.update))
     expect(update.parameters.properties.description.type).toBe('string')
     const context = /** @type {any} */ (tool(tools, TOOL_NAMES.context))
-    expect(Object.keys(context.parameters.properties).sort()).toEqual(['full', 'id'])
+    expect(Object.keys(context.parameters.properties).sort()).toEqual(['for', 'full', 'id'])
     expect(context.description).toContain('下钻')
     const decompose = /** @type {any} */ (tool(tools, TOOL_NAMES.decompose))
     expect(decompose.parameters.properties.children.items.properties.description.type).toBe('string')
@@ -70,6 +71,26 @@ describe('gantt assistant tools', () => {
     expectGanttError(() => resolveTaskId(store, ''), 'id is required', 400)
     expectGanttError(() => resolveTaskId(store, 5), 'id is required', 400)
     expectGanttError(() => resolveTaskId(store, 'missing'), 'task missing was not found', 404)
+  })
+
+  it('resolves the delegate target from the focused conversation', () => {
+    const { task } = focusTask()
+    expect(resolveTarget(store, {}, { agent: { session: { id: 'session-a' } } })).toBe(task.id)
+    expectGanttError(
+      () => resolveTarget(store, { id: 'missing' }, { agent: { session: { id: 'session-a' } } }),
+      'task missing was not found',
+      404,
+    )
+    expectGanttError(
+      () => resolveTarget(store, {}, { agent: { session: { id: 'session-b' } } }),
+      'id is required when this conversation has no focused task',
+      400,
+    )
+    expectGanttError(
+      () => resolveTarget(store, {}, {}),
+      'id is required when this conversation has no focused task',
+      400,
+    )
   })
 
   it('renders the focused chain and detail for the calling conversation', async () => {
@@ -282,10 +303,10 @@ describe('gantt assistant tools', () => {
       effect,
     }
     registerTools(ctx, store)
-    expect(registered).toHaveLength(6)
+    expect(registered).toHaveLength(7)
     const disposer = /** @type {() => void} */ (effect.mock.calls[0][0]())
     disposer()
-    expect(dispose).toHaveBeenCalledTimes(6)
+    expect(dispose).toHaveBeenCalledTimes(7)
   })
 
   it('keeps the tools service as the receiver of register', () => {
@@ -301,8 +322,8 @@ describe('gantt assistant tools', () => {
       },
     }
     registerTools({ get: name => (name === 'tools' ? service : undefined) }, store)
-    expect(service.seen).toBe(6)
-    expect(registered).toHaveLength(6)
+    expect(service.seen).toBe(7)
+    expect(registered).toHaveLength(7)
   })
 
   it('registers without an effect seam and no-ops without a usable tools service', () => {
@@ -310,7 +331,7 @@ describe('gantt assistant tools', () => {
     const registered = []
     const tools = { register: (definition) => { registered.push(definition); return () => {} } }
     registerTools({ get: name => (name === 'tools' ? tools : undefined) }, store)
-    expect(registered).toHaveLength(6)
+    expect(registered).toHaveLength(7)
     registerTools({}, store)
     registerTools({ get: () => undefined }, store)
     registerTools({ get: () => ({}) }, store)
@@ -472,14 +493,27 @@ describe('round-closing tools', () => {
     await expectToolError(track.execute({ id: task.id, summary: 5 }, {}), 'summary is required', 400)
   })
 
-  it('requires a task when the conversation has no focus', async () => {
+  it('refuses an unresolvable no-focus round and lists the tracks as candidates', async () => {
+    focusTask()
     const track = tool(toolDefinitions(store), TOOL_NAMES.track)
-    await expectToolError(track.execute({ summary: 'nothing to attach' }, {}), 'id is required when this conversation has no focused task', 400)
-    await expectToolError(
-      track.execute({ summary: 'nothing to attach' }, { agent: { session: { id: 'session-b' } } }),
-      'id is required when this conversation has no focused task',
-      400,
-    )
+    const error = await track.execute({ summary: 'nothing to attach' }, {}).then(() => null, caught => caught)
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).toContain('全树没有覆盖此工作的节点')
+    expect(error.message).toContain('① T1 Content platform')
+    expect(error.message).toContain('下一轮带 id 重调 gantt_track')
+  })
+
+  it('auto-records a no-focus round against the best-matching task', async () => {
+    const { task, node } = focusTask()
+    const track = tool(toolDefinitions(store), TOOL_NAMES.track)
+    const value = /** @type {any} */ (await track.execute(
+      { summary: `完成 ${task.title}` },
+      { agent: { session: { id: 'session-b', snapshotEvents: () => [{ type: 'turn/start', data: { turn: 2 } }] } } },
+    ))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('按内容最贴合')
+    expect(store.trajectory({ taskId: task.id })[0]).toMatchObject({ action: 'track', sessionId: 'session-b', turn: 2 })
+    expect(store.trajectory({ taskId: node.id })).toEqual([])
   })
 
   it('reports an unknown task reference', async () => {
@@ -521,7 +555,56 @@ describe('round-closing tools', () => {
     const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
     await expectToolError(create.execute({ id: task.id }, {}), 'title is required', 400)
     await expectToolError(create.execute({ id: 'missing', title: 'X' }, {}), 'task missing was not found', 404)
-    await expectToolError(create.execute({ title: 'X' }, {}), 'id is required when this conversation has no focused task', 400)
+  })
+
+  it('creates under an explicit parent container', async () => {
+    const { task } = focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const value = /** @type {any} */ (await create.execute({ parent: task.id, title: 'Deep dive', doneWhen: 'Notes ready' }, {}))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('已在 1.1.1 Collect data 下创建任务 1.1.1.1 Deep dive')
+    expect(store.getNode(task.id)?.children[0]).toMatchObject({ title: 'Deep dive', parentId: task.id, doneWhen: 'Notes ready' })
+  })
+
+  it('auto-lands a no-focus create on the best branch and records the reason', async () => {
+    focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const exec = { agent: { session: { id: 'session-b', snapshotEvents: () => [{ type: 'turn/start', data: { turn: 9 } }] } } }
+    const value = /** @type {any} */ (await create.execute({ title: 'Weekly report data pass', doneWhen: '格式定稿' }, exec))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('已按落地判定在 1.1 Weekly report 下创建任务')
+    const child = store.tree()[0].children[0].children.find(node => node.title === 'Weekly report data pass')
+    expect(child).toBeTruthy()
+    expect(store.trajectory({ taskId: child?.id })[0]).toMatchObject({
+      action: 'create',
+      sessionId: 'session-b',
+      turn: 9,
+      detail: expect.stringContaining('落地判定'),
+    })
+    expect(store.trajectory({ taskId: store.tree()[0].children[0].id })[0]).toMatchObject({
+      action: 'track',
+      sessionId: 'session-b',
+      turn: 9,
+      detail: expect.stringContaining('auto-landing'),
+    })
+  })
+
+  it('refuses a duplicate no-focus create and points at the covering task', async () => {
+    const { task } = focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const error = await create.execute({ title: task.title }, {}).then(() => null, caught => caught)
+    expect(error.message).toContain('树内已有 1.1.1 Collect data 覆盖此工作')
+    expect(error.status).toBe(409)
+  })
+
+  it('refuses an ambiguous no-focus create with the candidate re-call shapes', async () => {
+    focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const error = await create.execute({ title: 'report data collect' }, {}).then(() => null, caught => caught)
+    expect(error.message).toContain('未写入')
+    expect(error.message).toContain('gantt_create_task 传 parent=')
+    expect(error.message).toContain('gantt_create_task 传 id=')
+    expect(error.status).toBe(400)
   })
 })
 
@@ -570,13 +653,26 @@ describe('gantt_capture', () => {
     expect(store.trajectory({ taskId: child?.id })).toEqual([])
   })
 
-  it('reports a missing inspiration, a missing title, an unknown reference, and a missing focus', async () => {
+  it('reports a missing inspiration, a missing title, and an unknown reference', async () => {
     const { task } = focusTask()
     const capture = tool(toolDefinitions(store), TOOL_NAMES.capture)
     await expectToolError(capture.execute({ id: task.id }, {}), 'inspiration is required', 400)
     await expectToolError(capture.execute({ id: task.id, inspiration: 'W' }, {}), 'title is required', 400)
     await expectToolError(capture.execute({ id: 'missing', title: 'X', inspiration: 'W' }, {}), 'task missing was not found', 404)
-    await expectToolError(capture.execute({ title: 'X', inspiration: 'W' }, {}), 'id is required when this conversation has no focused task', 400)
+  })
+
+  it('auto-lands a no-focus capture on the matching node', async () => {
+    const { task, node } = focusTask()
+    store.create({ title: 'Collect data again', parentId: node.id })
+    const capture = tool(toolDefinitions(store), TOOL_NAMES.capture)
+    const value = /** @type {any} */ (await capture.execute(
+      { title: 'Collect data table appendix', inspiration: '用户 11/23：数据表还要加一列' },
+      {},
+    ))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('已按落地判定在')
+    const child = store.getNode(task.id)?.children[0]
+    expect(child).toMatchObject({ title: 'Collect data table appendix', parentId: task.id, inspiration: '用户 11/23：数据表还要加一列' })
   })
 })
 
@@ -627,5 +723,143 @@ describe('waiting and blocked reasons through the assistant tools', () => {
     const decompose = /** @type {any} */ (byName.get(TOOL_NAMES.decompose).parameters)
     expect(decompose.properties.children.items.properties.status.enum).toContain('waiting')
     expect(decompose.properties.children.items.properties.blockedReason).toBeTruthy()
+  })
+})
+
+describe('landing support through the assistant tools', () => {
+  it('moves a task to another container with moveTo', async () => {
+    const { task } = focusTask()
+    store.create({ title: 'Another area', kind: 'track', ref: 'T9' })
+    const update = tool(toolDefinitions(store), TOOL_NAMES.update)
+    const exec = { agent: { session: { id: 'session-c', snapshotEvents: () => [{ type: 'turn/start', data: { turn: 3 } }] } } }
+    const value = /** @type {any} */ (await update.execute({ id: task.id, moveTo: 'T9' }, exec))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('已更新 1.1.1 → 2.1 Collect data')
+    expect(value.message).toContain('已移动到 T9 下')
+    const moved = store.tree().find(node => node.title === 'Another area')
+    expect(moved?.children[0]).toMatchObject({ id: task.id, title: 'Collect data' })
+    expect(store.trajectory({ taskId: task.id })[0]).toMatchObject({ action: 'update', sessionId: 'session-c', turn: 3 })
+  })
+
+  it('rejects a moveTo that would create a cycle', async () => {
+    const { task } = focusTask()
+    const update = tool(toolDefinitions(store), TOOL_NAMES.update)
+    await expectToolError(
+      update.execute({ id: task.id, moveTo: task.id }, {}),
+      'a task cannot be its own parent',
+    )
+  })
+
+  it('suggests a landing without writing', async () => {
+    const { task } = focusTask()
+    const suggest = tool(toolDefinitions(store), TOOL_NAMES.suggestLanding)
+    const value = /** @type {any} */ (await suggest.execute({ title: `完成 ${task.title}` }, {}))
+    expect(value.ok).toBe(true)
+    expect(value.markdown).toContain('# 落点建议（完成 Collect data）')
+    expect(value.markdown).toContain('近重复')
+    expect(suggest.output.render({}, value)).toEqual([{ type: 'text', text: value.markdown }])
+    expect(store.count()).toBe(3)
+    await expectToolError(suggest.execute({}, {}), 'title is required', 400)
+  })
+
+  it('suggests ambiguous candidates in the advice block', async () => {
+    focusTask()
+    const suggest = tool(toolDefinitions(store), TOOL_NAMES.suggestLanding)
+    const value = /** @type {any} */ (await suggest.execute({ title: 'collect report' }, {}))
+    expect(value.ok).toBe(true)
+    expect(value.markdown).toContain('无法唯一判定')
+    expect(value.markdown).toContain('- ① ')
+  })
+
+  it('marks a suggested-but-unconfirmed landing and weak tracks in the advice', async () => {
+    const { task, node } = focusTask()
+    store.update(task.id, { status: 'done' })
+    const suggest = tool(toolDefinitions(store), TOOL_NAMES.suggestLanding)
+    // A lone best hit without a same-branch rival: the advice says child but
+    // flags it as a suggestion, not an auto-write.
+    const lone = /** @type {any} */ (await suggest.execute({ title: 'Collect data table appendix' }, {}))
+    expect(lone.markdown).toContain('（建议，需确认）')
+    expect(lone.markdown).toContain('- 备选 ')
+    // With a same-branch rival agreeing, the finished best node lands as a
+    // confirmed sibling under its parent.
+    store.create({ title: 'Collect data again', parentId: node.id })
+    const advised = /** @type {any} */ (await suggest.execute({ title: `完成 ${task.title}` }, {}))
+    expect(advised.markdown).toContain('近重复')
+    const finished = /** @type {any} */ (await suggest.execute({ title: `评审 ${task.title} 的回滚与复盘` }, {}))
+    expect(finished.markdown).toContain('下与 1.1.1 并列')
+    expect(finished.markdown).not.toContain('建议，需确认')
+    // Nothing covers the work: the advice names the weak state.
+    const orphan = /** @type {any} */ (await suggest.execute({ title: '完全无关的量子诗歌' }, {}))
+    expect(orphan.markdown).toContain('无强归属')
+  })
+
+  it('refuses an orphan no-focus create and capture with the track candidates', async () => {
+    focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const capture = tool(toolDefinitions(store), TOOL_NAMES.capture)
+    const created = await create.execute({ title: '完全无关的量子诗歌' }, {}).then(() => null, caught => caught)
+    expect(created.message).toContain('可挂支线候选')
+    expect(created.message).toContain('T1 Content platform')
+    expect(created.message).toContain('或请用户在工作台定位后告知点号')
+    const captured = await capture.execute({ title: '完全无关的量子诗歌', inspiration: 'W' }, {}).then(() => null, caught => caught)
+    expect(captured.message).toContain('可挂支线候选')
+    expect(captured.message).toContain('gantt_capture 传 id')
+  })
+
+  it('creates under an explicit parent with provenance and auto-lands without a conversation', async () => {
+    const { task } = focusTask()
+    const create = tool(toolDefinitions(store), TOOL_NAMES.createTask)
+    const withSession = /** @type {any} */ (await create.execute(
+      { parent: task.id, title: 'Deep dive', doneWhen: 'Notes ready' },
+      { agent: { session: { id: 'session-b', snapshotEvents: () => [{ type: 'turn/start', data: { turn: 4 } }] } } },
+    ))
+    expect(withSession.message).toContain('已自动记录会话与轮次索引')
+    const withoutSession = /** @type {any} */ (await create.execute({ title: 'Weekly report data pass' }, {}))
+    expect(withoutSession.ok).toBe(true)
+    expect(withoutSession.message).not.toContain('已自动记录会话与轮次索引')
+  })
+
+  it('refuses a no-focus round that lands ambiguously', async () => {
+    focusTask()
+    const track = tool(toolDefinitions(store), TOOL_NAMES.track)
+    const error = await track.execute({ summary: 'collect report 评审' }, {}).then(() => null, caught => caught)
+    expect(error).toBeInstanceOf(Error)
+    expect(error.message).toContain('本轮落点无法唯一判定，未写入')
+    expect(error.message).toContain('gantt_create_task 传 parent=')
+  })
+
+  it('refuses no-focus writes on an empty tree with the re-call hint', async () => {
+    const tools = toolDefinitions(store)
+    const track = /** @type {any} */ (tool(tools, TOOL_NAMES.track))
+    const create = /** @type {any} */ (tool(tools, TOOL_NAMES.createTask))
+    const capture = /** @type {any} */ (tool(tools, TOOL_NAMES.capture))
+    await expectToolError(track.execute({ summary: 'nothing' }, {}), '任务树为空，无法判定落点；请先建支线，或带 id 重调。', 400)
+    await expectToolError(create.execute({ title: 'X' }, {}), '任务树为空，无法判定落点；请先建支线，或带 parent/id 重调。', 400)
+    await expectToolError(capture.execute({ title: 'X', inspiration: 'W' }, {}), '任务树为空，无法判定落点；请先建支线，或带 id 重调。', 400)
+    const suggest = /** @type {any} */ (tool(tools, TOOL_NAMES.suggestLanding))
+    const advice = await suggest.execute({ title: 'X' }, {})
+    expect(/** @type {any} */ (advice).markdown).toContain('任务树为空，无法判定落点')
+  })
+
+  it('refuses a duplicate no-focus capture and an unagreed capture', async () => {
+    const { task } = focusTask()
+    const capture = tool(toolDefinitions(store), TOOL_NAMES.capture)
+    const duplicate = await capture.execute({ title: task.title, inspiration: 'W' }, {}).then(() => null, caught => caught)
+    expect(duplicate.message).toContain('覆盖此工作')
+    expect(duplicate.status).toBe(409)
+    const unsettled = await capture.execute({ title: 'collect report', inspiration: 'W' }, {}).then(() => null, caught => caught)
+    expect(unsettled).toBeInstanceOf(Error)
+    expect(unsettled.message).toContain('未写入')
+  })
+
+  it('appends the landing advice to the no-focus overview with for', async () => {
+    const { task } = focusTask()
+    const context = tool(toolDefinitions(store), TOOL_NAMES.context)
+    const exec = { agent: { session: { id: 'session-b' } } }
+    const value = /** @type {any} */ (await context.execute({ for: `整理 ${task.title} 的格式` }, exec))
+    expect(value.markdown).toContain('## 落点建议（for 整理 Collect data 的格式）')
+    expect(value.markdown).toContain('1.1 Weekly report')
+    const focused = /** @type {any} */ (await context.execute({ for: 'x' }, { agent: { session: { id: 'session-a' } } }))
+    expect(focused.markdown).not.toContain('落点建议')
   })
 })

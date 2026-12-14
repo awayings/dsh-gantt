@@ -33,7 +33,7 @@ describe('MCP metadata', () => {
   it('publishes the protocol version and every tool schema', () => {
     expect(MCP_PROTOCOL_VERSION).toBe('2025-06-18')
     expect(MCP_TOOLS.map(tool => tool.name)).toEqual([
-      'register_agent', 'list_agents', 'list_ready_tasks', 'search_tasks', 'get_tree_overview', 'get_task_context',
+      'register_agent', 'list_agents', 'list_ready_tasks', 'search_tasks', 'suggest_landing', 'get_tree_overview', 'get_task_context',
       'create_task', 'decompose_task', 'update_task', 'track_task', 'report_completion',
       'get_worker_guide',
     ])
@@ -488,6 +488,28 @@ describe('write tools', () => {
       content: [{ type: 'text', text: 'nothing to update' }], isError: true,
     })
     expect(call('update_task', { taskId: 'missing', status: 'done' }).result.isError).toBe(true)
+  })
+
+  it('moves a task to another container through update_task parentId', () => {
+    const agent = registerWorker()
+    const track = store.create({ title: 'Area', kind: 'track', ref: 'TA' })
+    const task = store.create({ title: 'Task' })
+    const moved = toolJson(call('update_task', { taskId: task.id, parentId: 'TA', agentName: agent.name }))
+    expect(moved.task).toMatchObject({ parentId: track.id })
+    const tree = store.tree().find(node => node.title === 'Area')
+    expect(tree?.children[0]).toMatchObject({ id: task.id })
+  })
+
+  it('answers suggest_landing read-only', () => {
+    const track = store.create({ title: 'Content platform', kind: 'track', ref: 'T1' })
+    const node = store.create({ title: 'Weekly report', parentId: track.id })
+    store.create({ title: 'Collect data', parentId: node.id, doneWhen: 'Data table ready' })
+    const before = store.count()
+    const landing = toolJson(call('suggest_landing', { title: 'Collect data table appendix' }))
+    expect(landing.ok).toBe(true)
+    expect(landing.landing.decision).toBeTruthy()
+    expect(store.count()).toBe(before)
+    expect(call('suggest_landing', { title: ' ' }).result.isError).toBe(true)
   })
 
   it('tracks a round without writing the tree and validates the summary', () => {

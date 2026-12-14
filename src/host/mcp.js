@@ -8,6 +8,7 @@
 
 import { GanttError } from './errors.js'
 import { NOTICE_STATUSES, completeDispatchNotice } from './store/notify.js'
+import { suggestLanding } from './tree/classify.js'
 import { resolveTaskId } from './tools.js'
 
 /** The MCP revision this server implements. */
@@ -37,7 +38,7 @@ export function assertHttpBinding(host, token) {
  */
 export const MCP_INSTRUCTIONS = `dsh-gantt is a shared task and context store: conversations and turns gain time and relation dimensions in a Gantt tree. This server is pull-only — nothing is dispatched to you.
 
-Start once with register_agent: the name is your stable identity (re-registering the same name returns the same id), and passing agentName on later calls attributes every write to you. Registration doubles as your dispatch contract: to receive tasks remotely, put \`ssh://user@host\` (or an ssh alias) in endpoint and two single-line fields in details — \`capabilities:\` (what you can do) and \`dispatch:\` (the headless command that starts one run of you; the task brief arrives on that command's stdin, or inline where the command writes {prompt}). Call get_worker_guide for the exact format. Then: get_tree_overview when you have no keyword — the whole tree in two levels, parentId drills one level deeper per call; search_tasks {q} when you know a concept but not its point number — it matches title, description, and doneWhen across every track and depth, done work included, and each hit carries its number and ancestor chain; list_ready_tasks (tag=ready, optional tags list + mode=any|and) to find work; get_task_context before decomposing, updating, or answering anything about a task, because a task only makes sense inside its ancestor chain; create_task / decompose_task / update_task write straight into the shared tree (every child needs a verifiable doneWhen; blocked needs a reason); track_task records a round that wrote no task tree; report_completion closes a task with evidence. taskId accepts the internal id, a point number such as 1.8.1, or a ref.
+Start once with register_agent: your name is the stable identity (re-registering returns the same id), and pass agentName on later calls to attribute every write. Registration doubles as your dispatch contract: to receive tasks remotely, put \`ssh://user@host\` (or an ssh alias) in endpoint and two single-line fields in details — \`capabilities:\` (what you can do) and \`dispatch:\` (the headless command that starts one run; the brief arrives on its stdin, or inline where the command writes {prompt}). Then: get_tree_overview with no keyword — the whole tree in two levels, parentId drills one level per call; search_tasks {q} when you know a concept but not its number — substring match over title/description/doneWhen at every depth, done included, each hit carrying its number and chain; suggest_landing {title} before create_task with only a title — it scores the tree and answers where the task attaches; list_ready_tasks (tag=ready, tags + mode=any|and) to find work; get_task_context before decomposing, updating, or answering anything about a task — context lives in its ancestor chain; create_task / decompose_task / update_task write straight into the shared tree (every child needs a verifiable doneWhen; blocked needs a reason; update_task parentId moves a task that landed wrong); track_task records a round that wrote no task tree; report_completion closes a task with evidence. taskId accepts the internal id, a point number such as 1.8.1, or a ref.
 
 Finish every round with exactly one write or one track. Never invent a task id: if a reference is ambiguous, read the context again or ask a human. When you commit code for the task you are working, end the commit subject with its point number, e.g. \`feat(today): keep the plan row bold (1.8.1)\`. Read large files in offset/limit windows, never whole. Call get_worker_guide for the full playbook.`
 
@@ -59,7 +60,10 @@ pulling from it; nothing is ever pushed to you.
    human may also hand you the point number). When you know the concept but
    not the number, search_tasks {q} first: it matches title, description, and
    doneWhen across every track and depth — completed work included — and every
-   hit carries its point number, matched fields, and ancestor chain. With no
+   hit carries its point number, matched fields, and ancestor chain. About to
+   create a task with no idea where it belongs? suggest_landing {title} scores
+   the whole tree and answers child-or-sibling with reasons, so the task lands
+   deep in the right branch instead of widening a track. With no
    keyword at all, get_tree_overview shows the whole tree in two levels; pass
    parentId to drill one level deeper per call until you reach the task.
 3. get_task_context {taskId} — always before writing. The chain, the detail, and
@@ -219,7 +223,7 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
   },
   {
     name: 'search_tasks',
-    description: 'Locate tasks by keyword across the whole tree: every track, every depth, done and cancelled work included. Case-insensitive substring match over title, description, and doneWhen; each hit carries its point number, matched fields, and ancestor chain, so a concept you only remember by name can be found and then read with get_task_context.',
+    description: 'Locate tasks by keyword across the whole tree: every track, every depth, done and cancelled work included. Case-insensitive substring match over title, description, and doneWhen; each hit carries its point number, matched fields, and ancestor chain, so a concept you only remember by name can be found and then read with get_task_context. When you are about to create a task and only have a title, call suggest_landing first: it scores the whole tree and answers where the task should attach.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -228,6 +232,21 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
         limit: { type: 'integer', minimum: 1, maximum: 100 },
       },
       required: ['q'],
+    },
+  },
+  {
+    name: 'suggest_landing',
+    description: 'Score where one piece of new work attaches in the whole tree, read-only: the child-or-sibling decision over every node, with the reason and up to three candidates (each naming the attach container and whether the new task joins as its child or as a sibling). Call it before create_task when you have a title but no point number; create_task without parentId/afterTaskId is refused unless the landing is decisive.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        title: { type: 'string', description: 'One-line title of the new work; its words drive the scoring.' },
+        doneWhen: { type: 'string', description: 'Optional completion standard; its words join the scoring.' },
+        description: { type: 'string', description: 'Optional detail; its words join the scoring.' },
+        inspiration: { type: 'string', description: 'Optional source quote; its words join the scoring at half weight.' },
+      },
+      required: ['title'],
     },
   },
   {
@@ -315,7 +334,7 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
   },
   {
     name: 'update_task',
-    description: 'Update one task\'s status, progress, title, description, doneWhen, or dates. Marking it done records the completion in the trajectory; use summary for the evidence.',
+    description: "Update one task's status, progress, title, description, doneWhen, dates, or parent. Marking it done records the completion in the trajectory; use summary for the evidence. parentId moves the task: it becomes the last child of that container — the correction path when a task landed in the wrong place.",
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -329,6 +348,7 @@ export const MCP_TOOLS = /** @type {McpTool[]} */ ([
         progress: { type: 'integer', minimum: 0, maximum: 100 },
         startDate: { type: 'string', description: 'YYYY-MM-DD.' },
         endDate: { type: 'string', description: 'YYYY-MM-DD.' },
+        parentId: { type: 'string', description: 'New parent container: internal id, point number, or ref. The task moves to that container as its last child; omit to keep the current parent.' },
         summary: { type: 'string', description: 'What changed, or the completion evidence; written to the trajectory.' },
         agentName: { type: 'string', description: 'Your registered agent name, recorded as the operator.' },
         session: { type: 'string', description: 'Optional id of your own conversation or run, recorded in the trajectory.' },
@@ -540,6 +560,13 @@ function callTool(store, name, args) {
     const result = store.decompose(parentId, children, args.planDate, originOf(args, agent, args.summary))
     return { ok: true, parent: result.parent, children: result.children }
   }
+  if (name === 'suggest_landing') {
+    if (typeof args.title !== 'string' || args.title.trim() === '') throw new GanttError('title is required')
+    const decision = suggestLanding(store.listRows(), {
+      title: args.title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration,
+    })
+    return { ok: true, landing: decision }
+  }
   if (name === 'update_task') {
     const agent = resolveAgent(store, args)
     const taskId = resolveTaskId(store, args.taskId)
@@ -548,6 +575,7 @@ function callTool(store, name, args) {
     for (const field of ['title', 'description', 'doneWhen', 'status', 'progress', 'startDate', 'endDate', 'blockedReason']) {
       if (args[field] !== undefined) patch[field] = args[field]
     }
+    if (typeof args.parentId === 'string' && args.parentId.trim() !== '') patch.parentId = resolveTaskId(store, args.parentId)
     if (Object.keys(patch).length === 0) throw new GanttError('nothing to update')
     // Claim an unowned task; never steal one that already names an operator.
     if (agent !== null && store.requireRow(taskId).operatorId === '') patch.operatorId = agent.id
