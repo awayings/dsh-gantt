@@ -1,0 +1,21 @@
+{
+ "fixtureSha256": "427d8c13fb167ec56f776ad12764a11d9fd4855274efa621722468588ead4462",
+ "exportedAt": "2026-12-14T13:48:39.674Z",
+ "rows": 191,
+ "metrics": {
+  "total": 185,
+  "autoExact": 55,
+  "autoNear": 37,
+  "autoMiss": 12,
+  "autoShare": 56.2,
+  "autoExactShare": 29.7,
+  "autoGoodShare": 49.7,
+  "covered": 33,
+  "coveredShare": 17.8,
+  "unreached": 35,
+  "unreachedShare": 18.9,
+  "reuse": 2,
+  "orphan": 11
+ },
+ "updatedAt": "2026-12-14T14:48:36.931Z"
+}

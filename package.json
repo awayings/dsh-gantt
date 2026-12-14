@@ -35,6 +35,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.client.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "vitest run --project host --project client",
     "coverage": "vitest run --project host --project client --coverage",
+    "landing": "node scripts/landing-report.mjs",
+    "landing:fixture": "node scripts/export-landing-fixture.mjs",
     "e2e": "node scripts/build-client.mjs && vitest run --project e2e",
     "mcp": "node bin/gantt-mcp.js",
     "static": "pnpm run lint && pnpm run typecheck",

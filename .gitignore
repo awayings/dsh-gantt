@@ -9,3 +9,6 @@ coverage/
 .tmp/
 *.log
 .agents/worktrees/
+# Real task-tree snapshot for the landing replay: private content, regenerated
+# with `node scripts/export-landing-fixture.mjs` wherever the live database is.
+tests/fixtures/landing-tree.json

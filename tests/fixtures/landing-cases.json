@@ -1,0 +1,38 @@
+{
+  "cases": [
+    {
+      "name": "gantt 支线新工作在排除今日节点后自动挂回插件任务（W1）",
+      "title": "甘特知识按事件触发注入",
+      "doneWhen": "无聚焦会话能读到甘特协议与聚焦链路",
+      "exclude": ["3.2", "3.3"],
+      "expect": { "decision": "sibling", "attach": "3.1.3.1" }
+    },
+    {
+      "name": "voice_speak 与朗读/工作台并列时交模型挑（W3）",
+      "title": "voice_speak 朗读工具",
+      "doneWhen": "文本能朗读",
+      "expect": { "decision": "ambiguous", "candidatesInclude": ["3.1.3.9", "3.1.3"] }
+    },
+    {
+      "name": "无归属工作回支线候选不落账（W5 合成孤儿）",
+      "title": "整理家庭保险单据",
+      "doneWhen": "单据归档可查",
+      "expect": { "decision": "orphan" }
+    },
+    {
+      "name": "与既有任务同名的工作判近重复并指回原任务",
+      "title": "甘特图 MCP Server：Agent 注册 / 任务上下文 / 完成上报（跨 Agent 共享任务管理）",
+      "expect": { "decision": "reuse", "attach": "3.1.3.1.16" }
+    },
+    {
+      "name": "gantt 支线新委派冒烟自动归位（树锚定）",
+      "replay": "3.1.3.1.34",
+      "expect": { "decision": "sibling", "attach": "3.1.3.1" }
+    },
+    {
+      "name": "D 系列新实验自动挂进容器（树锚定）",
+      "replay": "node:1.9.2",
+      "expect": { "decision": "child", "attach": "node:1.9" }
+    }
+  ]
+}
