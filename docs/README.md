@@ -41,7 +41,10 @@ contract is [compatibility.md](compatibility.md); it is rewritten when a fact
 changes, and it points at the record that proved the fact. Plans that outlive a
 round go to `proposed/` on first use — the directory is not created ahead of
 need. Open plans: [proposed/2026-12-11-agent-dispatch-design.md](proposed/2026-12-11-agent-dispatch-design.md)
-— the outbox/daemon-transport design behind the remaining dispatch work.
+— the outbox/daemon-transport design behind the remaining dispatch work;
+[proposed/2026-12-14-task-landing-classifier-design.md](proposed/2026-12-14-task-landing-classifier-design.md)
+— the zero-dependency landing classifier that scores where an unfocused
+conversation's work attaches, and its two-round fallback to the model.
 
 ## Reference notes
 
