@@ -116,6 +116,22 @@ export function workspaceIdFor(workspaces, cwd) {
 }
 
 /**
+ * The directory the conversation on screen runs in, or null when the host
+ * cannot name it. A work conversation inherits it, so a task opened from a
+ * domain's conversation gets its work conversation in that same domain instead
+ * of in one deployment-wide directory.
+ * @param {any} ctx
+ * @returns {string | null}
+ */
+export function callerCwd(ctx) {
+  const sessionId = activeSessionId(ctx)
+  if (sessionId === null) return null
+  const rows = workServices(ctx).sessions?.list?.getSnapshot?.()?.byId
+  const cwd = rows?.[sessionId]?.cwd
+  return typeof cwd === 'string' && cwd !== '' ? cwd : null
+}
+
+/**
  * Read the focused task, its bound work conversation, and the work directory.
  * @param {{ taskId?: string | null, sessionId?: string | null }} [target]
  * @returns {Promise<{ ok: boolean, cwd: string, task: any, sessionId: string | null }>}
@@ -202,7 +218,7 @@ export async function openWorkTask(ctx, task, options = {}) {
     }
     return { sessionId: bound, created: false }
   }
-  const cwd = typeof work.cwd === 'string' ? work.cwd : ''
+  const cwd = callerCwd(ctx) ?? (typeof work.cwd === 'string' ? work.cwd : '')
   const workspaceId = workspaceIdFor(services.workspaces, cwd)
   if (workspaceId === null && cwd === '') throw new Error('the host reported no work directory')
   const sessionId = await services.sessions.create(workspaceId === null ? { cwd } : { workspaceId })

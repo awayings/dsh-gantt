@@ -371,7 +371,7 @@ host 插件在 tools 服务上为**每个会话**注册六个助手工具；写�
 | `src/host/store/` | SQLite schema 与迁移（`db.js`）、任务/树写入、轨迹 `task_events`、Agent 注册表、任务⇄工作会话映射、知识表（`knowledge.js`）、通知账本（`notify.js`）、08:00 调度器（`scheduler.js`）、简报持久化、上下文文档 |
 | `src/host/store.js` / `tree.js` / `tracker.js` / `daily.js` | 四个纯 re-export 门面，为测试保持公共面稳定 |
 | `src/host/errors.js` | `GanttError`：带 HTTP 状态码的错误类型 |
-| `src/host/work.js` | 专用会话的工作目录（`DSH_GANTT_WORK_CWD`） |
+| `src/host/work.js` | 专用会话的兜底工作目录（`DSH_GANTT_WORK_CWD`）；新会话默认继承打开它的会话目录 |
 | `src/host/tracker/` | tracker markdown 解析器与导入器 |
 | `src/host/tree/` | 纯树助手：编号、汇总、前沿/next、物化、上下文 markdown、`chain.js` 聚焦渲染 |
 | `src/host/clock.js` | 任务日日期与下一个 08:00（`DSH_GANTT_TZ`，默认 `Asia/Shanghai`） |

@@ -758,9 +758,11 @@ One task owns one real DSH session in the work workspace, stored durably in
 `work_sessions` (`task_id` primary key, unique `session_id`,
 `created_at`/`updated_at` stamps). The mapping is separate from the
 per-conversation focus: a conversation keeps its focus, while a task keeps its
-dedicated conversation across host restarts. The work directory is
-`DSH_GANTT_WORK_CWD` (default `/data/home/ws-plugin`), trimmed; a blank value
-falls back to the default.
+dedicated conversation across host restarts. A new dedicated conversation runs
+in the directory of the conversation that opened it, so opening a task from a
+domain's conversation keeps the work conversation in that domain; the host
+reports `DSH_GANTT_WORK_CWD` (default `/data/home/ws-plugin`, trimmed) as the
+fallback directory for an open that cannot name the opening conversation.
 
 ### Read the work context
 

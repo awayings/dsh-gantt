@@ -74,7 +74,7 @@ function workTask(store, taskId) {
 export const workRoute = {
   method: 'GET',
   path: '/api/gantt/work',
-  description: 'Read a task\'s work directory, its dedicated conversation, and the focused task. Query: taskId?, sessionId?.',
+  description: 'Read a task\'s fallback work directory, its dedicated conversation, and the focused task. Query: taskId?, sessionId?.',
   fetch: async (request, deps) => {
     const { store } = deps
     const params = new URL(request.url, 'http://localhost').searchParams

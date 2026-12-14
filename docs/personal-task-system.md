@@ -589,8 +589,9 @@ results, and captured ideas straight into the tree.
   (an empty description shows a hint instead).
   The **Active** (进行中) label keeps tasks whose bound conversation is running or
   waiting for a user choice, and waiting tasks carry a warning badge. `GET
-  api/gantt/work` reports the task, its bound conversation, and the work
-  directory (`DSH_GANTT_WORK_CWD`, default `/data/home/ws-plugin`);
+  api/gantt/work` reports the task, its bound conversation, and the fallback
+  work directory (`DSH_GANTT_WORK_CWD`, default `/data/home/ws-plugin`); a new
+  bound conversation inherits the directory of the conversation that opened it;
   `POST api/gantt/work/session` binds a newly created session and focuses it in
   one transaction. Because the mapping is durable, reopening a task after a host
   restart reuses the same conversation instead of creating another one. The

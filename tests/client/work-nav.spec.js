@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeSessionId,
+  callerCwd,
   canExecuteWorkTask,
   canOpenWorkTask,
   loadWork,
@@ -182,6 +183,28 @@ describe('activeSessionId', () => {
   })
 })
 
+describe('callerCwd', () => {
+  /** Sessions with a list snapshot carrying the given rows. */
+  function sessionsWith(byId) {
+    return { create: async () => 's', list: { getSnapshot: () => ({ byId }) } }
+  }
+  const sidebar = { getSnapshot: () => ({ sessionId: 'session-main' }) }
+
+  it('reads the directory of the conversation on screen', () => {
+    const ctx = fakeCtx({ sessions: sessionsWith({ 'session-main': { cwd: '/data/home/work/dev' } }), betterSidebar: sidebar })
+    expect(callerCwd(ctx)).toBe('/data/home/work/dev')
+  })
+
+  it('returns null without a session, a session list, or a usable cwd', () => {
+    expect(callerCwd(undefined)).toBeNull()
+    expect(callerCwd(fakeCtx({ sessions: { create: async () => 's' }, betterSidebar: sidebar }))).toBeNull()
+    expect(callerCwd(fakeCtx({ sessions: sessionsWith({}), betterSidebar: sidebar }))).toBeNull()
+    expect(callerCwd(fakeCtx({ sessions: sessionsWith({ 'session-main': {} }), betterSidebar: sidebar }))).toBeNull()
+    expect(callerCwd(fakeCtx({ sessions: sessionsWith({ 'session-main': { cwd: '' } }), betterSidebar: sidebar }))).toBeNull()
+    expect(callerCwd(fakeCtx({ sessions: sessionsWith({ 'session-main': { cwd: 5 } }), betterSidebar: sidebar }))).toBeNull()
+  })
+})
+
 describe('work focus revisions', () => {
   it('notifies subscribers once per focus change', () => {
     const seen = []
@@ -289,6 +312,32 @@ describe('openWorkTask', () => {
     expect(sessions.created).toEqual([{ workspaceId: 'ws-1' }])
     expect(opened).toEqual(['session-created'])
     expect(requestBody(callsTo(calls, 'api/gantt/work/session')[0])).toEqual({ taskId: 'task-1', sessionId: 'session-created' })
+  })
+
+  it('creates the work conversation in the directory of the opening conversation', async () => {
+    const created = []
+    const sessions = {
+      create: async (options) => {
+        created.push(options)
+        return 'session-created'
+      },
+      list: { getSnapshot: () => ({ byId: { 'session-main': { cwd: '/data/home/work/dev' } } }) },
+    }
+    const opened = []
+    const ctx = fakeCtx({
+      sessions,
+      uiWorkspace: fakeWorkspaceService(opened),
+      workspaces: workspacesWith('/data/home/work'),
+      betterSidebar: { getSnapshot: () => ({ sessionId: 'session-main' }) },
+    })
+    installFetch({
+      'api/gantt/work': () => jsonResponse({ ok: true, cwd: '/data/home/ws-plugin', task: null, sessionId: null }),
+      'api/gantt/work/session': () => jsonResponse({ ok: true, taskId: 'task-1', sessionId: 'session-created' }),
+    })
+    const result = await openWorkTask(ctx, task)
+    expect(result).toEqual({ sessionId: 'session-created', created: true })
+    expect(created).toEqual([{ cwd: '/data/home/work/dev' }])
+    expect(opened).toEqual(['session-created'])
   })
 
   it('binds without navigating when the caller opens the window itself', async () => {

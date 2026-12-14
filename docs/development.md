@@ -913,8 +913,10 @@ toggle renders disabled and rows keep opening the edit dialog. The in-page panel
 uses the `uiSession` main binding when the right rail is closed, so it does not
 depend on `dsh-better-sidebar`; the right-rail **工作台** tab does, exactly like
 the 甘特 tab. A dedicated conversation is
-created in `DSH_GANTT_WORK_CWD` (default `/data/home/ws-plugin`); when that path
-is not a registered Workspace the session is created by `cwd` instead. The
+created in the directory of the conversation that opened it; when that path is
+not a registered Workspace the session is created by `cwd` instead. Without an
+opening conversation (a host-reported fallback path) the work directory is
+`DSH_GANTT_WORK_CWD`, default `/data/home/ws-plugin`. The
 技能/编队 sub-pages degrade to explicit hints when the host has no
 `skills`/`subagents` service.
 
