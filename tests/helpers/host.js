@@ -131,4 +131,5 @@ export const ROUTES = {
   taskContext: '/api/gantt/task/context',
   ready: '/api/gantt/ready',
   reportCompletion: '/api/gantt/task/report',
+  health: '/api/gantt/health',
 }

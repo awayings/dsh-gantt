@@ -64,8 +64,8 @@ symbols, never bundle line numbers.
    `dsh-client-connection/lib/types/index.d.ts`; an in-tree usage is
    `dsh-client-file-upload/lib/index.js:179`). The route path is absolute below
    `/api`; `requestBody: 'buffered'` applies the channel's JSON cap; the handler
-   returns a `Response`. `src/host/routes/` registers twenty-eight endpoints (on
-   twenty-seven exact paths; GET and POST share `/api/gantt/agents`) this way
+   returns a `Response`. `src/host/routes/` registers twenty-nine endpoints (on
+   twenty-eight exact paths; GET and POST share `/api/gantt/agents`) this way
    via `src/host/routes/http.js`.
 3. **A sidebar entry id selects the keyed `main` page.** The sidebar renders
    `sidebar.panellist` entries and calls `ctx.layout.selectPanel(id)`

@@ -10,6 +10,7 @@ import { renderTaskContext } from '../tree/task-context.js'
 import { AGENT_SELECT, INSERT_AGENT, UPDATE_AGENT, agentNameMap, mergeAgentFields, normalizeAgentFields, normalizeAgentFilter, normalizeAgentName } from './agents.js'
 import { buildDailyReport, computeDailyBrief, dailyBrief, persistDailyBrief, previousDailyBriefs, readDailyBrief } from './brief.js'
 import { contextDocument } from './context.js'
+import { healthReport as buildHealthReport, recordUsage as insertUsage } from './health.js'
 import { SCHEMA_VERSION, migrateDatabase, openDatabase, resolveDatabasePath } from './db.js'
 import { treeOverview } from './overview.js'
 import { PLAN_SLOTS, clockValue, getPlanBlock, normalizePlanDraft, readDayPlan, replacePlan, setBlockStatus, upsertPlanBlocks, writeTaskBlock } from './plan.js'
@@ -745,6 +746,19 @@ export class GanttStore {
     if (sessionId === '') return
     const summary = origin.summary === undefined ? '' : textValue(origin.summary)
     this.recordEvent({ taskId, action, sessionId, turn: origin.turn, detail: summary === '' ? fallbackDetail : summary })
+  }
+
+  /** Record one append-only usage telemetry event (health monitor).
+   * @param {import('./health.js').UsageInput} entry
+   * @returns {import('./health.js').UsageEvent} */
+  recordUsage(entry) {
+    return insertUsage(this, entry)
+  }
+  /** Read the plugin health report for a recent window.
+   * @param {{ days?: number, now?: Date }} [options]
+   * @returns {any} */
+  healthReport(options = {}) {
+    return buildHealthReport(this, options)
   }
 
   /** Recent trajectory events, newest first, filtered by task and/or conversation.

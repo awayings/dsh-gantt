@@ -11,6 +11,8 @@ import { CSS_STATS } from './stats.js'
 // renders its compact `CSS_TODAY` block.
 /** Compact stylesheet for the Today page. */
 export { CSS_TODAY } from './today.js'
+/** Health monitor stylesheet, rendered beside the shared page base. */
+export { CSS_HEALTH } from './health.js'
 /** Compact task-tree stylesheet for the native conversation sidebar tab. */
 export { CSS_PANEL } from './panel.js'
 /** Full stylesheet for the Gantt page (and shared base classes for Today). */

@@ -1,0 +1,120 @@
+# Usage health monitor
+
+The **Health** page (`/api/gantt/health`, sidebar id `health`, main key
+`health`) monitors whether the plugin's two model-facing seams work: the landing
+classifier that places new work, and the context tools that load the focused
+task and its neighbourhood. It also reports the data quality of the task tree
+the classifier reads. It reads the append-only `usage_events` table and derives
+every number at read time; it never writes the task tree and never calls a model.
+
+## What is recorded
+
+Every assistant tool call in a DSH conversation appends one usage event keyed by
+the conversation id and turn (`src/host/telemetry.js`):
+
+| Event | Trigger | Useful fields in `meta` |
+| --- | --- | --- |
+| `context` | `gantt_context` (focus, overview, drill-down, `for`, cached re-read, error) | `mode`, `cached`, `childCount`, `chars` |
+| `classify` | no-focus landing decisions from `gantt_track` / `gantt_create_task` / `gantt_capture`, plus `gantt_suggest_landing` and `gantt_context { for }` | `purpose` (`write` \| `suggest` \| `context_for`), `decision`, `decisive`, `candidates`, `scores`, `createdTaskId` |
+| `resolve` | an explicit/focused write that may be the round-two answer to a refused landing | `purpose`, `attachId`, `targetId` |
+| `correction` | `gantt_update_task` with `moveTo` | `taskId`, `fromParentId`, `toParentId` |
+
+Rows are written only for calls that carry a DSH agent session id; unit
+harnesses and manual invocations are not counted. The table has no foreign key
+to `tasks` so aggregates survive task deletion. Events older than the requested
+window are excluded by the query (default 30 days, 1–365 days via `?days=`).
+
+## Landing classification metrics
+
+- **Classifications** (`attempts`): write-path classifier call count. Read-only
+  suggestions from `gantt_suggest_landing` / `gantt_context { for }` are counted
+  separately under **advice**.
+- **Unique auto-landing** (`unique`, `uniqueRate`): decisive `child`/`sibling`
+  decisions written without a second round. **Near duplicate** (`reuse`) and
+  **empty tree** (`empty`) are counted separately and are not second rounds.
+- **Multiple candidates** (`multi`, `multiRate`): refused or non-decisive
+  answers that hand candidates back to the model. This is the **second-pass
+  ratio**.
+- **Landing target count distribution** (`candidates`): buckets `0 / 1 / 2 / 3+`
+  of the number of concrete targets offered (a decisive answer has one target;
+  a multi-candidate answer has its candidate count). This is the direct view of
+  "one task or several tasks".
+- **Average candidates** (`avgCandidates`): candidates per multiple-candidate
+  answer.
+- **Second pass** (`resolved`, `resolvedRate`): a refused landing paired with a
+  follow-up `resolve` event in the same session, either in the same turn or
+  within 30 minutes. `covered` (`candidateHitRate`) counts the chosen container
+  being one of the offered candidates; `top1` (`top1Rate`) counts choosing the
+  first candidate. Unpaired refusals stay in `unresolved`; one older than five
+  minutes raises a risk alert.
+- **Auto-landing correction rate** (`correctionRate`): `moveTo` corrections of
+  tasks the classifier created, divided by auto-created tasks.
+- **Observed accuracy** (`observedAccuracy`): a live proxy, not the offline
+  replay baseline: `(autoWrites − corrected + covered) / (autoWrites + resolved)`.
+  It is the share of observable outcomes that were not visibly wrong: an
+  auto-landing that was never moved, or a second pass that chose an offered
+  candidate. The offline leave-one-out calibration lives in
+  [landing-attribution.md](landing-attribution.md).
+- **Advice** (`advice`): read-only suggestions split into total / unique / multi
+  / reuse / empty; they show whether models ask for advice before writing but do
+  not affect the second-pass rate.
+
+## Context loading metrics
+
+- **Context calls** (`calls`): all `gantt_context` calls (including failed reads
+  and the unchanged shortcut).
+- **Focus / overview / drill-down / suggestion** (`focus`, `overview`,
+  `drilldown`, `suggest`): focused context load, first-level overview without a
+  focus, `gantt_context { id }` one-level walk, and `gantt_context { for }`
+  landing advice.
+- **Unchanged shortcut** (`unchanged`): re-reads answered with the one-line
+  "unchanged" document because the tree did not move.
+- **Turn distribution** (`turnBuckets`, `turns`, `traversalTurns`,
+  `focusOnlyTurns`, `maxDrilldownsPerTurn`): per conversation turn, how many
+  `gantt_context { id }` calls were needed (`0 / 1 / 2 / 3+`). A focus-only turn
+  needed zero drill-downs; this answers "did focus alone carry this turn, or did
+  the session have to traverse, once or twice?".
+- **Session distribution** (`sessionBuckets`, `focusSessions`,
+  `traversalSessions`, `focusOnlySessions`, `traversalSessionRate`,
+  `focusOnlySessionRate`): the same question at session level.
+- **Drill-down find rate** (`drilldownFindRate`): drill-downs that returned at
+  least one child divided by all drill-downs; `emptyDrilldown` counts empty
+  levels.
+- **Tool usage frequency** (`tools`): calls by assistant tool recorded in the
+  window, sorted by count on the page.
+- **Errors** (`errors`): failed context reads (for example an unknown drill-down
+  id).
+
+## Task data health
+
+`tree` reports the facts the classifier depends on: total tasks, leaf tasks,
+leaf `doneWhen` coverage, maximum depth, tasks deeper than 4 levels, and
+duplicate normalized title groups/tasks. These let the page show whether bad
+landing outcomes come from the task vocabulary itself.
+
+## Risk alerts
+
+The page lists per-session risk alerts with severity `high` / `warn`. Rules are
+deliberately explicit and shown with the values that triggered them:
+
+| Code | Severity | Trigger |
+| --- | --- | --- |
+| `landing_corrected` | high | ≥ 1 auto-landed task moved to another parent |
+| `landing_second_pass` | high / warn | ≥ 2 write classifications and ≥ 60% multi-candidate; high at ≥ 80% or ≥ 40 points above the global rate |
+| `landing_candidates` | warn | ≥ 2 multi-candidate answers with average candidates ≥ 2.5 |
+| `landing_unresolved` | warn | an unresolved refused landing older than 5 minutes |
+| `context_traversal` | high / warn | focused session with ≥ 2 drill-downs and (≥ 3 total or ≥ 2 in one turn); high at ≥ 5 total or ≥ 3 in one turn |
+| `context_calls` | high / warn | ≥ 8 context calls, or ≥ 6 and at least 1.5× the session mean; high at ≥ 12, or ≥ 8 and at least 2× the mean |
+| `context_no_focus` | warn | ≥ 2 overview pulls and no focused context in the session |
+| `context_empty` | warn | ≥ 2 drill-downs and ≥ 2 empty levels |
+| `context_error` | high / warn | ≥ 1 context read error; high at ≥ 2 |
+
+## Surfaces
+
+- `GET /api/gantt/health` — JSON report (route description in
+  [api.md](api.md)); response adds `sessionTitle` to each session and alert via
+  the same best-effort title resolver as the trajectory.
+- Client page `src/client/pages/health.js`, registered as sidebar `health` and
+  main key `health`; dictionary keys are in both `en` and `zh`.
+- Editing `src/host/store/health.js` or `src/host/telemetry.js` is covered by
+  the 100% host coverage gate; the client page by the client coverage gate.

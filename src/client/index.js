@@ -2,8 +2,9 @@ import { ComposerActions } from './composer-actions.js'
 import { NS } from './constants.js'
 import { h } from './dom.js'
 import { DICTS } from './i18n/index.js'
-import { SidebarIcon, TodayGlyph } from './icons.js'
+import { HealthGlyph, SidebarIcon, TodayGlyph } from './icons.js'
 import { GanttPage } from './pages/gantt.js'
+import { HealthPage } from './pages/health.js'
 import { GanttPanel } from './pages/panel.js'
 import { TodayPage } from './pages/today.js'
 import { GanttWorkbench } from './pages/workbench.js'
@@ -73,6 +74,16 @@ export const plugin = {
       name: 'main',
       key: 'today',
     }, () => h(TodayPage, { ctx })))
+    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: 'health',
+      order: 18,
+      label: () => t('nav.health'),
+    }, HealthGlyph))
+    ctx.slots.inject('main', () => ctx.slots.register({
+      name: 'main',
+      key: 'health',
+    }, () => h(HealthPage, { ctx })))
     // Quick actions above the main composer. The optional services are
     // resolved per click through `ctx.get`, so a host without the skill remote
     // or the trigger controller keeps the row and refuses the one action it

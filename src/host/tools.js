@@ -12,6 +12,7 @@ import { flattenTree } from './tree.js'
 import { agentNameMap } from './store/agents.js'
 import { suggestLanding } from './tree/classify.js'
 import { STATUS_LABELS, findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
+import { currentTurn, noteClassification, noteResolution, noteUsage, sessionIdOf } from './telemetry.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 /** @typedef {import('./tree/classify.js').LandingDecision} LandingDecision */
@@ -68,29 +69,6 @@ function rememberContext(sessionId, digest) {
   }
 }
 
-/**
- * Session id of the conversation driving one tool call, or '' when the call has
- * no agent session (unit harness, direct invocation).
- * @param {any} exec
- * @returns {string}
- */
-function sessionIdOf(exec) {
-  const id = exec?.agent?.session?.id
-  return typeof id === 'string' ? id : ''
-}
-
-/** Turn index that owns the current tool call, read from the durable log so it
- * survives a resume; null when the session is unavailable.
- * @param {any} exec
- * @returns {number | null}
- */
-function currentTurn(exec) {
-  const session = exec?.agent?.session
-  if (typeof session?.snapshotEvents !== 'function') return null
-  const start = session.snapshotEvents().findLast(/** @param {any} event */ event => event?.type === 'turn/start')
-  return start?.data?.turn ?? null
-}
-
 /** Provenance of the calling conversation for writes beyond the task tree
  * (knowledge entries): the session id and current turn, or undefined when no
  * agent session drives the call.
@@ -137,12 +115,13 @@ export function resolveTaskId(store, value) {
  * @param {import('./session-titles.js').SessionTitles | null} titles
  * @param {string} [forTitle] one-line title of new work: appends the landing
  * suggestion to the no-focus overview
+ * @param {LandingDecision | LandingEmpty} [forDecision] precomputed decision for forTitle
  * @returns {Promise<string>}
  */
-async function contextMarkdown(store, sessionId, titles, forTitle) {
+async function contextMarkdown(store, sessionId, titles, forTitle, forDecision) {
   const snapshot = store.snapshot()
   const tasks = snapshot.tasks
-  const focus = findFocus(tasks, typeof sessionId === 'string' ? store.focusOf(sessionId) : null)
+  const focus = findFocus(tasks, typeof sessionId === 'string' && sessionId !== '' ? store.focusOf(sessionId) : null)
   const stats = snapshot.stats
   const lines = [
     `# 甘特图任务上下文（今天 ${snapshot.today}）`,
@@ -162,7 +141,7 @@ async function contextMarkdown(store, sessionId, titles, forTitle) {
       store.treeOverview().markdown,
     )
     if (forTitle !== undefined && forTitle.trim() !== '') {
-      const decision = suggestLanding(store.listRows(), { title: forTitle })
+      const decision = /** @type {LandingDecision | LandingEmpty} */ (forDecision)
       lines.push('', '## 落点建议（for ' + forTitle + '）', ...landingAdviceLines(store, decision))
     }
   }
@@ -229,7 +208,10 @@ function updateTask(store, args, exec) {
   }
   /** @type {string | null} */
   let moveToLabel = null
+  /** @type {string} */
+  let fromParentId = ''
   if (typeof args.moveTo === 'string' && args.moveTo.trim() !== '') {
+    fromParentId = store.requireRow(id).parentId ?? ''
     patch.parentId = resolveTaskId(store, args.moveTo)
     moveToLabel = taskLabel(/** @type {any} */ (store.getNode(/** @type {string} */ (patch.parentId))))
   }
@@ -242,6 +224,15 @@ function updateTask(store, args, exec) {
     : taskLabel(/** @type {any} */ (store.getNode(id)))
   const task = store.update(id, patch, origin)
   if (task === null) throw new GanttError(`task ${id} was not found`, 404)
+  if (moveToLabel !== null) {
+    noteUsage(store, exec, {
+      kind: 'correction',
+      tool: TOOL_NAMES.update,
+      taskId: id,
+      result: 'moved',
+      meta: { taskId: id, fromParentId, toParentId: patch.parentId },
+    })
+  }
   const recorded = origin === undefined ? '' : ' 已自动记录会话与轮次索引。'
   const label = moveToLabel === null ? taskLabel(task) : `${beforeLabel} → ${taskLabel(task)}`
   const moved = moveToLabel === null ? '' : `，已移动到 ${moveToLabel} 下`
@@ -424,12 +415,14 @@ function track(store, args, exec) {
   let landed = null
   if (explicit === null) {
     const { decision } = landingDecisionOf(store, args, 'track')
+    noteClassification(store, exec, TOOL_NAMES.track, 'write', summary, decision)
     if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
     if (!decision.decisive) landingRefusal(store, decision, 'track')
     landed = decision
     taskId = decision.scores.best.id
   }
   const event = store.recordTrack({ taskId, sessionId: sessionIdOf(exec), turn: currentTurn(exec), detail: summary })
+  if (explicit !== null) noteResolution(store, exec, TOOL_NAMES.track, 'track', taskId, taskId)
   const task = /** @type {any} */ (store.getNode(event.taskId))
   const recorded = event.turn === null ? '轮次未知' : `第 ${event.turn} 轮`
   const reason = landed === null ? '' : `（按内容最贴合：${landed.reason}）`
@@ -461,9 +454,14 @@ function capture(store, args, exec) {
     containerId = explicit
   } else {
     const { decision } = landingDecisionOf(store, args, 'capture')
-    if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
-    if (decision.decision === 'reuse') landingRefusal(store, decision, 'capture')
-    if (!decision.decisive) landingRefusal(store, decision, 'capture')
+    if (decision.decision === 'empty') {
+      noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, decision)
+      throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
+    }
+    if (decision.decision === 'reuse' || !decision.decisive) {
+      noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, decision)
+      landingRefusal(store, decision, 'capture')
+    }
     landed = decision
     containerId = /** @type {string} */ (decision.attachId)
   }
@@ -492,6 +490,11 @@ function capture(store, args, exec) {
       turn: origin.turn,
       detail: `captured idea ${taskLabel(created)} ${created.title}`,
     })
+  }
+  if (landed !== null) {
+    noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, landed, { createdTaskId: created.id, createdTitle: created.title })
+  } else {
+    noteResolution(store, exec, TOOL_NAMES.capture, 'capture', containerId, containerId)
   }
   const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
   const landedNote = landed === null ? '' : `（${landed.reason}）`
@@ -529,6 +532,7 @@ function createTask(store, args, exec) {
     const parentId = resolveTaskId(store, args.parent)
     const parent = /** @type {any} */ (store.getNode(parentId))
     const created = createUnderLanding(store, parentId, fields, origin, `显式父容器 ${taskLabel(parent)}`)
+    noteResolution(store, exec, TOOL_NAMES.createTask, 'create', parentId, '')
     const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
     return { ok: true, message: `已在 ${taskLabel(parent)} ${parent.title} 下创建任务 ${taskLabel(created)} ${created.title}。${recorded}` }
   }
@@ -537,6 +541,7 @@ function createTask(store, args, exec) {
     const referenceId = explicit
     const created = store.createSibling(referenceId, fields, origin)
     const reference = /** @type {any} */ (store.getNode(referenceId))
+    noteResolution(store, exec, TOOL_NAMES.createTask, 'create', created.parentId ?? '', referenceId)
     const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
     return {
       ok: true,
@@ -544,10 +549,16 @@ function createTask(store, args, exec) {
     }
   }
   const { decision } = landingDecisionOf(store, args, 'create')
-  if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 parent/id 重调。')
-  if (decision.decision === 'reuse') landingRefusal(store, decision, 'create')
-  if (!decision.decisive) landingRefusal(store, decision, 'create')
+  if (decision.decision === 'empty') {
+    noteClassification(store, exec, TOOL_NAMES.createTask, 'write', title, decision)
+    throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 parent/id 重调。')
+  }
+  if (decision.decision === 'reuse' || !decision.decisive) {
+    noteClassification(store, exec, TOOL_NAMES.createTask, 'write', title, decision)
+    landingRefusal(store, decision, 'create')
+  }
   const created = createUnderLanding(store, /** @type {string} */ (decision.attachId), fields, origin, `${decision.decision}：${decision.reason}`)
+  noteClassification(store, exec, TOOL_NAMES.createTask, 'write', title, decision, { createdTaskId: created.id, createdTitle: created.title })
   const attach = /** @type {any} */ (store.getNode(/** @type {string} */ (decision.attachId)))
   const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
   return {
@@ -592,20 +603,74 @@ export function toolDefinitions(store, titles = null) {
         // default context. A `for` landing suggestion is per-query the same
         // way.
         if (typeof args.id === 'string' && args.id.trim() !== '') {
-          return { ok: true, markdown: store.treeOverview(resolveTaskId(store, args.id)).markdown }
-        }
-        const forTitle = typeof args.for === 'string' ? args.for : ''
-        const markdown = await contextMarkdown(store, exec?.agent?.session?.id, titles, forTitle)
-        const sessionId = sessionIdOf(exec)
-        if (args.full === true || sessionId === '' || forTitle !== '') return { ok: true, markdown }
-        const digest = createHash('sha256').update(markdown).digest('hex')
-        if (lastContextBySession.get(sessionId) === digest) {
-          return {
-            ok: true,
-            markdown: '# 甘特图上下文（与上次读取一致）\n任务树与聚焦内容自上次读取未变化；请沿用上次读取结果，需要完整重读时传 full: true。',
+          /** @type {string} */
+          let resolved
+          try {
+            resolved = resolveTaskId(store, args.id)
+          } catch (error) {
+            noteUsage(store, exec, {
+              kind: 'context',
+              tool: TOOL_NAMES.context,
+              result: 'error',
+              meta: { mode: 'drilldown', requested: args.id, error: error instanceof Error ? error.message : String(error) },
+            })
+            throw error
           }
+          const overview = store.treeOverview(resolved)
+          const node = store.getNode(resolved)
+          noteUsage(store, exec, {
+            kind: 'context',
+            tool: TOOL_NAMES.context,
+            taskId: resolved,
+            result: 'drilldown',
+            meta: { mode: 'drilldown', childCount: node === null ? 0 : node.children.length, chars: overview.chars },
+          })
+          return { ok: true, markdown: overview.markdown }
         }
-        rememberContext(sessionId, digest)
+        const sessionId = sessionIdOf(exec)
+        const forTitle = typeof args.for === 'string' ? args.for : ''
+        const hasForTitle = forTitle.trim() !== ''
+        const forDecision = hasForTitle ? suggestLanding(store.listRows(), { title: forTitle }) : undefined
+        const markdown = await contextMarkdown(store, sessionId, titles, forTitle, forDecision)
+        const focusId = sessionId === '' ? null : store.focusOf(sessionId)
+        if (hasForTitle) {
+          noteClassification(store, exec, TOOL_NAMES.context, 'context_for', forTitle, /** @type {LandingDecision | LandingEmpty} */ (forDecision))
+          noteUsage(store, exec, {
+            kind: 'context',
+            tool: TOOL_NAMES.context,
+            taskId: focusId ?? '',
+            result: 'suggest',
+            meta: { mode: 'suggest', focus: focusId !== null, chars: markdown.length },
+          })
+          return { ok: true, markdown }
+        }
+        let cached = false
+        if (args.full !== true && sessionId !== '') {
+          const digest = createHash('sha256').update(markdown).digest('hex')
+          if (lastContextBySession.get(sessionId) === digest) {
+            cached = true
+            noteUsage(store, exec, {
+              kind: 'context',
+              tool: TOOL_NAMES.context,
+              taskId: focusId ?? '',
+              result: focusId === null ? 'overview' : 'focus',
+              meta: { mode: focusId === null ? 'overview' : 'focus', cached: true, chars: markdown.length },
+            })
+            return {
+              ok: true,
+              markdown: '# 甘特图上下文（与上次读取一致）\n任务树与聚焦内容自上次读取未变化；请沿用上次读取结果，需要完整重读时传 full: true。',
+            }
+          }
+          rememberContext(sessionId, digest)
+        }
+        const result = focusId === null ? 'overview' : 'focus'
+        noteUsage(store, exec, {
+          kind: 'context',
+          tool: TOOL_NAMES.context,
+          taskId: focusId ?? '',
+          result,
+          meta: { mode: result, cached, chars: markdown.length },
+        })
         return { ok: true, markdown }
       },
     },
@@ -795,12 +860,13 @@ export function toolDefinitions(store, titles = null) {
         },
         render: (_args, value) => [{ type: 'text', text: value.markdown }],
       },
-      async execute(args, _exec) {
+      async execute(args, exec) {
         const title = typeof args.title === 'string' ? args.title.trim() : ''
         if (title === '') throw new GanttError('title is required')
         const decision = suggestLanding(store.listRows(), {
           title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration,
         })
+        noteClassification(store, exec, TOOL_NAMES.suggestLanding, 'suggest', title, decision)
         const lines = [`# 落点建议（${title}）`, ...landingAdviceLines(store, decision)]
         return { ok: true, markdown: lines.join('\n') }
       },

@@ -6,13 +6,13 @@ by a local SQLite database and an authenticated JSON API.
 ## Shape
 
 - Host `src/host/`: `index.js` owns the store lifecycle, the 08:00 scheduler, and
-  route/tool/prompt registration; `routes/` holds twenty-eight route specs incl.
+  route/tool/prompt registration; `routes/` holds twenty-nine route specs incl.
   `focus.js`/trajectory, `work.js`, and `agents.js` (plumbing in `http.js`);
   `store/` owns SQLite, briefs, `task_events`, the agent registry, the task ⇄
   work-conversation mapping, the long-run knowledge table, and the
   dispatch-notice ledger; `tracker/` parses the tracker markdown; `tree/` holds pure
   tree/brief/context/chain/overview helpers; `clock.js` resolves task-day dates; `daily/`
-  builds the daily report; `tools.js` declares the six assistant tools and records
+  builds the daily report; `tools.js` declares the seven assistant tools and records
   provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run
   preset registers; `dispatch.js` declares the preset's delegation pair
   (`gantt_agents`, `gantt_delegate`) over an endpoint-scheme transport table

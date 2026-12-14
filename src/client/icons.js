@@ -73,3 +73,21 @@ export function TodayGlyph({ size = 18, active = false }) {
   h('circle', { cx: 12, cy: 14.6, r: 2.3, fill: 'currentColor', stroke: 'none' }),
   )
 }
+
+/** Sidebar icon for the health monitor panel. */
+export function HealthGlyph({ size = 18, active = false }) {
+  return h('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: active ? 2 : 1.8,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true',
+    style: { display: 'block', opacity: active ? 1 : 0.85 },
+  },
+  h('path', { d: 'M3 12.5h4l2.2-6 4 12 2.4-8 1.7 2h3.7' }),
+  )
+}

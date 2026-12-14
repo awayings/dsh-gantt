@@ -118,3 +118,36 @@ export function useTodayData(date) {
   }, [date, revision])
   return { ...state, refresh }
 }
+
+/** Load the plugin health report for one day window. */
+export function useHealthData(days) {
+  const [state, setState] = useState({ status: 'loading', data: null, error: null })
+  const [revision, setRevision] = useState(0)
+  const refresh = useCallback(() => setRevision(value => value + 1), [])
+  useEffect(() => {
+    const controller = new AbortController()
+    let active = true
+    setState(previous => ({
+      ...previous,
+      status: previous.data ? 'refreshing' : 'loading',
+      error: null,
+    }))
+    requestJson(`api/gantt/health?days=${encodeURIComponent(days)}`, { signal: controller.signal })
+      .then((body) => {
+        if (active) setState({ status: 'ready', data: body, error: null })
+      })
+      .catch((error) => {
+        if (!active || error.name === 'AbortError') return
+        setState(previous => ({
+          ...previous,
+          status: 'error',
+          error: error instanceof Error ? error.message : String(error),
+        }))
+      })
+    return () => {
+      active = false
+      controller.abort()
+    }
+  }, [days, revision])
+  return { ...state, refresh }
+}

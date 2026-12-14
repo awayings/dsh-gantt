@@ -830,6 +830,6 @@ the same reason: they need a field or a scheduled job the plugin does not have.
 - [api.md](api.md) — the tree, daily brief, focus, assistant tools, decompose,
   schedule, context, and day routes.
 - [development.md](development.md) — setup, schema and data layers, test layout.
-- [schema-migrations.md](schema-migrations.md) — v2→v11 history and upgrade steps.
+- [schema-migrations.md](schema-migrations.md) — v2→v14 history and upgrade steps.
 - [compatibility.md](compatibility.md) — supported DSH set, the optional
   assistant-tools and right-rail sidebar seams, and known limitations.

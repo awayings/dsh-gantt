@@ -140,7 +140,7 @@ describe('schema v13', () => {
 
     store = new GanttStore(file)
     expect(store.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
-    expect(SCHEMA_VERSION).toBe(13)
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(13)
     // Every row and every reference survives the two rebuilds.
     expect(store.getRow('blocked-1').blockedReason).toBe('')
     expect(store.create({ title: 'Waiting', status: 'waiting' }).status).toBe('waiting')

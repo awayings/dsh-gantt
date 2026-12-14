@@ -60,6 +60,7 @@ Base URL: the origin printed by your own `dsh web` launch, for example
 | `POST` | `/api/gantt/plan/import` | `{ dir?, year? }` | `200 { ok, dir, imported }` |
 | `GET` | `/api/gantt/brief` | `?date=YYYY-MM-DD` | `200 { ok, today, date, brief, cached }` |
 | `POST` | `/api/gantt/brief/compute` | `{ date? }` | `200 { ok, today, date, brief, cached: false }` |
+| `GET` | `/api/gantt/health` | `?days=1..365` (default 30) | `200 { ok, generatedAt, days, since, tree, classification, context, tools, sessions, alerts }` |
 
 Twenty-eight endpoints are registered on twenty-seven exact paths (GET and POST
 share `/api/gantt/agents`; the connection service rejects duplicate paths).
@@ -849,6 +850,27 @@ answers `{ ok: true, available, agents: [{ id, label, mode, createdAt }] }`.
 `available: false` when the host has no service seam, so a headless profile
 keeps working; the workbench tab renders the unavailable state.
 
+## Usage health
+
+```sh
+curl -s 'http://127.0.0.1:3080/api/gantt/health?days=30'
+```
+
+`200` returns `{ ok, generatedAt, days, since, tree, classification, context, tools, sessions, alerts }`.
+`tree` carries total/leaf counts, `doneWhenCoverage`, `maxDepth`, `deepTasks`,
+and duplicate title counts. `classification` carries attempts, unique/multi/reuse/empty
+counts and rates, candidate target-count buckets, average candidates, second-pass
+resolution/hit rates, correction rate, observed accuracy, and read-only advice counts.
+`context` carries focus/overview/drill-down/suggestion counts, unchanged-shortcut and
+error counts, per-turn and per-session traversal buckets, averages, and find rate.
+`tools` maps assistant tool names to call counts; `sessions` lists every session in
+the window with its classification/context metrics and alerts; `alerts` lists risk
+rules (code, severity, values, sessionId) sorted high first, with `sessionTitle`
+added to sessions and alerts through the best-effort resolver. `days` defaults to
+30 and accepts integers 1–365; anything else is `400 days must be an integer
+between 1 and 365`. Metric definitions and alert thresholds are in
+[health-monitor.md](health-monitor.md).
+
 ## Read metadata
 
 ```sh
@@ -862,7 +884,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
   "statuses": ["todo", "in_progress", "waiting", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [
@@ -872,7 +894,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
 ```
 
 `dbPath` is the resolved absolute path (`:memory:` for an in-memory store);
-`endpoints` is the host's own twenty-eight-entry route catalog (abbreviated above);
+`endpoints` is the host's own twenty-nine-entry route catalog (abbreviated above);
 `taskCount` counts every row of the unified tree.
 
 ## Create a task

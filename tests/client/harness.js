@@ -101,6 +101,12 @@ export function applyPlugin(plugin, options = {}) {
     todayPage() {
       return registrations.get('main:today')
     },
+    healthSidebar() {
+      return registrations.get('sidebar.panellist:health')
+    },
+    healthPage() {
+      return registrations.get('main:health')
+    },
     sidebarTabs() {
       return services.betterSidebar?.tabs ?? []
     },

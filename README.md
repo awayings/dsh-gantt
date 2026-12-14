@@ -1,6 +1,6 @@
 # DSH Task Gantt（任务甘特图）
 
-一个 DeepSeek Harness Web UI 插件：在左侧边栏加入**任务甘特图**与**今日安排**两个页面，由本地 SQLite 数据库和挂载在 harness 既有鉴权通道上的 JSON API 支撑。
+一个 DeepSeek Harness Web UI 插件：在左侧边栏加入**任务甘特图**、**今日安排**与**健康检查**三个页面，由本地 SQLite 数据库和挂载在 harness 既有鉴权通道上的 JSON API 支撑。
 
 除 Node 内建模块与 harness 提供的 React 外零运行时依赖，也不起第二个服务：host 半区是 `src/host/` 下的纯 ESM 模块（按 `routes/`、`store/`、`tree/`、`tracker/`、`daily/` 分目录组织），浏览器半区由 `src/client/` 打包成单个经典脚本产物 `lib/client.js` 交给 DSH 加载。右侧会话栏 tab 可选（依赖 `dsh-better-sidebar`），助手工具可选（依赖 host tools 服务）；插件本身从不调用 LLM。
 
@@ -37,6 +37,10 @@
 
 原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` 之一收尾，保证轨迹与实际工作不脱节。
 
+### 健康检查
+
+侧栏**健康检查**页面监控插件两条模型面接缝：无聚焦写入的**归类落点**（唯一直接落账率、多候选二次判定比例、候选数分布、二次命中/首选命中、自动落账纠错率、可观测准确度、只读建议）与**上下文加载**（聚焦、概览、下钻、落点建议、未变化短路、每轮/每会话下钻次数分布、工具使用频次、空层与失败率），并列出任务树数据质量（叶子完成标准覆盖、最大层级、重名标题等）与偏离基线的会话风险告警。每次助手工具调用按会话与轮次写入只追加的 `usage_events` 表；页面读 `GET /api/gantt/health?days=` 现算，不写任务树、不调模型。指标定义、告警阈值与记录面见 [docs/health-monitor.md](docs/health-monitor.md)。
+
 ### 注册面
 
 | 界面 | 插槽 | 注册 |
@@ -45,6 +49,8 @@
 | 中央页面 | `main` | key `gantt` |
 | 左侧边栏图标 | `sidebar.panellist` | id `today` |
 | 中央页面 | `main` | key `today` |
+| 左侧边栏图标 | `sidebar.panellist` | id `health`，order 18 |
+| 中央页面 | `main` | key `health` |
 | 会话侧栏 tab | `dsh-better-sidebar` | `registerTab` id `gantt`，`single: true` |
 | 工作台 tab | `dsh-better-sidebar` | `registerTab` id `gantt-work`，`single: true` |
 | 主对话框输入框上方 | `conversation.input.dock` | id `gantt-composer-actions`，order 15（须小于 20，见下） |
@@ -120,7 +126,7 @@ DSH_GANTT_DB=/absolute/path/to/tasks.db DSH_GANTT_TZ=Asia/Shanghai dsh web
 
 ### Schema 版本与表角色
 
-Schema 首次激活时创建、打开时原地升级，当前版本 **13**：v12 把点号固定成 `sort_order` 槽位，v13 给 `tasks` 加 `blocked_reason` 阻塞原因列、把状态词表扩到含 `waiting`（重建 `tasks` 与 `dispatch_notices` 以放宽 CHECK，行与 id 不变）；更早的库（v1–v12）在打开时逐步迁上来（迁移与一次性回填见 [docs/schema-migrations.md](docs/schema-migrations.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `waiting` / `blocked` / `done` / `cancelled`（`waiting` = 等验证/等时间点，进度 100、不算逾期；`blocked` 必须带 `blockedReason`）；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
+Schema 首次激活时创建、打开时原地升级，当前版本 **14**：v14 加只追加的 `usage_events` 健康监控表；v12 把点号固定成 `sort_order` 槽位，v13 给 `tasks` 加 `blocked_reason` 阻塞原因列、把状态词表扩到含 `waiting`（重建 `tasks` 与 `dispatch_notices` 以放宽 CHECK，行与 id 不变）；更早的库（v1–v13）在打开时逐步迁上来（迁移与一次性回填见 [docs/schema-migrations.md](docs/schema-migrations.md)）。日期是任务日时区的 `YYYY-MM-DD`；任务状态 ∈ `todo` / `in_progress` / `waiting` / `blocked` / `done` / `cancelled`（`waiting` = 等验证/等时间点，进度 100、不算逾期；`blocked` 必须带 `blockedReason`）；计划块状态 ∈ `todo` / `in_progress` / `done` / `skipped`。
 
 `tasks` 是唯一工作树：`kind='track'` 的六条导入支线做根、`kind='node'` 的导入 Hermes 节点、`kind='task'` 的手工与拆解任务。每行带 tracker 的 `ref` / `state` / `lane` / `dep` / `done_when` / `landing` / `estimate` / `category` / `inspiration`，插件的 `links` / `tags`，外部执行写回列 `operator_id` / `completed_by_id` / `report`，以及阻塞原因 `blocked_reason`；导入行 `(kind, ref)` 唯一，重导即 upsert，撞键 409。
 
@@ -133,6 +139,7 @@ Schema 首次激活时创建、打开时原地升级，当前版本 **13**：v12
 | `daily_briefs` | 每日该动报告的持久快照，一天一份 |
 | `focus` | 每个会话聚焦的任务 |
 | `task_events` | 只追加的任务轨迹：动作、DSH 会话、轮次、明细、时间 |
+| `usage_events` | 只追加的工具使用遥测：上下文读取、归类判定、二次落账、换父纠错；无任务外键，健康页按时间窗口聚合 |
 | `work_sessions` | 任务 ⇄ 内容专用主会话 的映射：会话 id 唯一 |
 | `agents` | 外部操作者注册表（human / ai-agent） |
 | `knowledge_entries` | 长跑派单层的判定与经验：kind、标题、正文、可选任务关联、标签、溯源 |
@@ -280,7 +287,7 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 
 ## JSON API
 
-28 条路由全部挂在 harness 已有的鉴权 `/api` 通道上；浏览器带正常会话 cookie，无第二端口、无 token、无 CORS 设置。错误体 `{ "ok": false, "error": "..." }` 配 `4xx` / `5xx`。
+29 条路由全部挂在 harness 已有的鉴权 `/api` 通道上；浏览器带正常会话 cookie，无第二端口、无 token、无 CORS 设置。错误体 `{ "ok": false, "error": "..." }` 配 `4xx` / `5xx`。
 
 | Method | Route | 用途 |
 | --- | --- | --- |
@@ -312,6 +319,7 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 | `POST` | `/api/gantt/plan/import` | 把任务 tracker markdown 导入统一树 |
 | `GET` | `/api/gantt/brief` | 某日该动报告，有存储即缓存 |
 | `POST` | `/api/gantt/brief/compute` | 重算并持久化当日报告 |
+| `GET` | `/api/gantt/health` | 插件使用健康报告：归类落点、上下文加载、任务数据质量、会话指标与告警（`?days=1..365`，默认 30） |
 
 终端 `curl` 需要页面的会话 cookie：打开 `dsh web` 打印的带 token URL 一次，再从浏览器 DevTools 的已鉴权请求里抄 `Cookie` 请求头。把 cookie 当凭据对待。
 
@@ -370,8 +378,8 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 | --- | --- |
 | `src/host/index.js` | 插件入口：store 生命周期、08:00 调度器、路由 / 助手工具 / prompt 注册 |
 | `src/host/prompt.js` | 任务协议节（四工具收尾要求）与会话聚焦上下文注入 |
-| `src/host/routes/` | 28 条 `/api/gantt/*` 路由 spec 按资源分文件（含 `focus.js`、轨迹读取、`work.js`、`agents.js`）；`http.js` 共享管道 |
-| `src/host/store/` | SQLite schema 与迁移（`db.js`）、任务/树写入、轨迹 `task_events`、Agent 注册表、任务⇄工作会话映射、知识表（`knowledge.js`）、通知账本（`notify.js`）、08:00 调度器（`scheduler.js`）、简报持久化、上下文文档 |
+| `src/host/routes/` | 29 条 `/api/gantt/*` 路由 spec 按资源分文件（含 `focus.js`、轨迹读取、`work.js`、`agents.js`、健康报告 `health.js`）；`http.js` 共享管道 |
+| `src/host/store/` | SQLite schema 与迁移（`db.js`）、任务/树写入、轨迹 `task_events`、健康遥测与报告（`health.js`）、Agent 注册表、任务⇄工作会话映射、知识表（`knowledge.js`）、通知账本（`notify.js`）、08:00 调度器（`scheduler.js`）、简报持久化、上下文文档 |
 | `src/host/store.js` / `tree.js` / `tracker.js` / `daily.js` | 四个纯 re-export 门面，为测试保持公共面稳定 |
 | `src/host/errors.js` | `GanttError`：带 HTTP 状态码的错误类型 |
 | `src/host/work.js` | 专用会话的兜底工作目录（`DSH_GANTT_WORK_CWD`）；新会话默认继承打开它的会话目录 |
@@ -381,6 +389,7 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 | `src/host/session-titles.js` | 轨迹行的会话标题解析 |
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
 | `src/host/tools.js` | 七件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录 |
+| `src/host/telemetry.js` | 助手工具使用遥测：会话/轮次提取与 `noteUsage` / `noteClassification` / `noteResolution` 记录辅助 |
 | `src/host/knowledge.js` | preset 专属知识对（`gantt_knowledge_save` / `gantt_knowledge_query`） |
 | `src/host/dispatch.js` | preset 专属派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |
 | `src/host/notify.js` | 远程完成通知排空：定时把补全的 `dispatch_notices` 以一条轻量消息 steer 进分发会话（`agents` 服务，at-least-once + 过期清扫） |
@@ -389,7 +398,7 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 | `src/host/remote.js` / `remote-guard.js` | 共享 SSH 转发机制与破坏性命令安全门，`dispatch.js` 与手工 `scripts/remote-exec.mjs` CLI 同用 |
 | `src/host/long-run.js` | 甘特长城 preset 的插件入口（`cordis.patch.yml` 行挂载） |
 | `src/host/mcp.js` + `bin/gantt-mcp.js` | 外部 Agent JSON-RPC 服务器与其 CLI（stdio 或可选 HTTP） |
-| `src/client/` | 浏览器 ESM：插件入口、页面（`gantt` / `today` / 右栏 `panel` / 工作台 `workbench`）、工作模式导航（`work-nav`）、标签行（`label-filter`）、拖条（`bar-drag`）、markdown 渲染（`markdown.js`，全 UI 唯一入口）、对话框（`dialogs/` 含灵感捕捉 `capture`）、会话活动（`session-status`）、新窗交接（`session-window`）、激活页恢复（`panel-session`）、页面状态恢复（`page-state`）、`i18n/`、styles |
+| `src/client/` | 浏览器 ESM：插件入口、页面（`gantt` / `today` / `health` / 右栏 `panel` / 工作台 `workbench`）、工作模式导航（`work-nav`）、标签行（`label-filter`）、拖条（`bar-drag`）、markdown 渲染（`markdown.js`，全 UI 唯一入口）、对话框（`dialogs/` 含灵感捕捉 `capture`）、会话活动（`session-status`）、新窗交接（`session-window`）、激活页恢复（`panel-session`）、页面状态恢复（`page-state`）、`i18n/`、styles |
 | `src/shared/vocabulary.js` | 双半区共用的状态词表 |
 | `lib/client.js` | 打包产物（gitignored） |
 
@@ -405,7 +414,8 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 - [docs/deployment.md](docs/deployment.md) — 插件与 MCP sidecar 的 k3s 同 Pod 部署、升级/回滚、schema 契约、Claude Code / Codex 客户端
 - [docs/remote-exec.md](docs/remote-exec.md) — 守卫式 SSH 包装：规则、审计日志、测试
 - [docs/compatibility.md](docs/compatibility.md) — 兼容契约：支持集、harness 接缝、限制
-- [docs/schema-migrations.md](docs/schema-migrations.md) — schema v2→v11 历史、数据分层与升级步骤
+- [docs/health-monitor.md](docs/health-monitor.md) — 健康检查页的遥测事件、指标定义、告警阈值与数据面
+- [docs/schema-migrations.md](docs/schema-migrations.md) — schema v2→v14 历史、数据分层与升级步骤
 - [docs/runbooks/dsh-upgrade.md](docs/runbooks/dsh-upgrade.md) — DSH 新版本的复验流程
 - [docs/notes/README.md](docs/notes/README.md) — 按日期追加的兼容性验证记录
 - [docs/personal-task-system.md](docs/personal-task-system.md) — 统一任务树模型、拆解纪律、前沿/next、每日该动、助手工具、轨迹与协议上下文
