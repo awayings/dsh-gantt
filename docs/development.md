@@ -930,6 +930,19 @@ conversation's focus: set a task in the right-rail tab (or via
 never calls an LLM itself, so a model that is unavailable or lacks tool access is
 a harness-side concern, not a plugin failure.
 
+### Live tools vanish after a registration refactor
+
+`tools.register` must keep its service receiver — the codebase always captures
+`const register = tools.register.bind(tools)` before use (`src/host/tools.js`,
+`src/host/knowledge.js`, `src/host/dispatch.js`). A detached or rebound
+registration call runs `this.layers` on the real host `ToolsService` and throws
+a `TypeError`, so the six tools silently never appear in live sessions while the
+unit tests (which stub the service with a plain object or arrow-function
+wrapper) keep passing. When a registration refactor makes live tools disappear,
+check the receiver first, confirm the plugin is active in `plugin_manager`
+(`fiberPhase`), and verify what the host actually delivered by decompressing the
+session JSONL and reading `request/header.tools`.
+
 ### The model does not see the gantt protocol or focus context
 
 The static protocol section (`gantt:protocol`) and the dynamic focus
