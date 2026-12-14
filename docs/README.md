@@ -57,6 +57,16 @@ per-layer source checks for persona, `KEY.md` injection, the `AGENTS.md` chain
 and MCP scoping, then applies it to separating one person's roles across three
 workspaces.
 
+[reference/orca-agent-integration.md](reference/orca-agent-integration.md)
+(Chinese) studies how the upstream `orca` repo (a read-only clone beside this
+repo in the workspace) perceives and drives
+Claude Code, Codex and twenty-odd other CLI agents: the three channels (managed
+hooks, the OSC 7501 terminal protocol, structured SDK/app-server/ACP), what a
+generated hook script actually does, the four distinct sources of an agent's
+"result", the status model, and the loopback/`endpoint.env`/spool mechanics that
+survive an app restart — read it before designing any new external-agent
+reporting path.
+
 ## Contributing
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) covers the workflow — commits, the local
