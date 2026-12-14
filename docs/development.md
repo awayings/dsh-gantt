@@ -936,7 +936,7 @@ a harness-side concern, not a plugin failure.
 `const register = tools.register.bind(tools)` before use (`src/host/tools.js`,
 `src/host/knowledge.js`, `src/host/dispatch.js`). A detached or rebound
 registration call runs `this.layers` on the real host `ToolsService` and throws
-a `TypeError`, so the six tools silently never appear in live sessions while the
+a `TypeError`, so the tools silently never appear in live sessions while the
 unit tests (which stub the service with a plain object or arrow-function
 wrapper) keep passing. When a registration refactor makes live tools disappear,
 check the receiver first, confirm the plugin is active in `plugin_manager`

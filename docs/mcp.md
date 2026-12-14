@@ -9,7 +9,7 @@ store.
 
 The server has no runtime dependency and no protocol SDK: it is a hand-written
 JSON-RPC 2.0 implementation over newline-delimited stdio (the default) or an
-optional HTTP transport. There is no MCP `resources`/`prompts` surface; the twelve
+optional HTTP transport. There is no MCP `resources`/`prompts` surface; the thirteen
 tools below are the contract. The worker-side workflow that uses them — pull
 loop, when to decompose, how a round is closed — is in
 [worker-flow.md](worker-flow.md) and is also served by the `get_worker_guide`
@@ -156,7 +156,7 @@ as text; they never crash the server.
 | `report_completion` | Write the operator, completer, report, status, progress, and blocked reason back |
 | `get_worker_guide` | Read the full worker playbook |
 
-All twelve tools return `{ "ok": true, … }` on success and `isError` content on a
+All thirteen tools return `{ "ok": true, … }` on success and `isError` content on a
 validation failure. `taskId` / `parentId` / `afterTaskId` accept three forms:
 the internal UUID, the rendered point number (`1.8.1`), or an external ref.
 `agentId` / `agentName` resolve the same registered operator, so a worker never
@@ -322,6 +322,32 @@ that carried the keyword, in `title`/`description`/`doneWhen` order; `chain`
 is the ancestor path from the track root down to the parent, and the matched
 task's own `number` is the locator every task tool accepts.
 
+### `suggest_landing`
+
+| Parameter | Required | Notes |
+| --- | --- | --- |
+| `title` | yes | One-line title of the new work; its words drive the scoring |
+| `doneWhen` / `description` | no | Their words join the scoring at full weight |
+| `inspiration` | no | Source quote; joins the scoring at half weight |
+
+Read-only: scores the whole tree and answers where the work attaches — the
+child-or-sibling decision with its reason, or up to three candidates each
+naming the attach container and whether the new task joins as its child or as
+a sibling. Call it before `create_task` when you have a title but no point
+number; the decision, not a write, is the payload.
+
+```json
+{
+  "ok": true,
+  "landing": {
+    "decision": "child",
+    "attachId": "…",
+    "decisive": true,
+    "reason": "特异性判定：0.34 显著高于其父 0.12"
+  }
+}
+```
+
 ### `get_tree_overview`
 
 | Parameter | Required | Notes |
@@ -420,6 +446,7 @@ background the parent carries, which a title alone does not provide.
 | `blockedReason` | no | Why the task is blocked (at most 500 characters); kept while it stays blocked, cleared when it leaves `blocked` |
 | `progress` | no | 0–100 |
 | `startDate` / `endDate` | no | `YYYY-MM-DD` |
+| `parentId` | no | New parent container (internal id, point number, or ref): the task moves and becomes that container's last child — the correction path for a task that landed wrong. Omit to keep the current parent |
 | `summary` | no | What changed, or the completion evidence; recorded in the trajectory |
 | `agentName` / `session` | no | As on `create_task` |
 
@@ -506,7 +533,7 @@ report as its detail is appended under the worker's session key. Returns:
   full playbook is `get_worker_guide`).
 - `notifications/initialized` and every other message without an `id` are
   ignored.
-- `ping` returns `{}`; `tools/list` returns the twelve tool schemas verbatim.
+- `ping` returns `{}`; `tools/list` returns the thirteen tool schemas verbatim.
 - Unknown methods are JSON-RPC error `-32601`; a non-object message or a
   missing/blank `method` is `-32600` with `id: null` when the request has no
   usable id.

@@ -75,6 +75,14 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
 - Coverage floors live in `vitest.config.ts` and ratchet up: 100% per file for
   `src/host/**` and `src/shared/**`; 99/98/99/99 per file for `src/client/**`.
   Weakening one needs a recorded decision in `docs/development.md`.
+- Landing classifier changes (anything under
+  `src/host/tree/classify.js`, its thresholds, or the no-focus write flow in
+  `tools.js`) must keep the landing suite fully green:
+  `pnpm exec vitest run tests/store/landing-classify.spec.js tests/store/landing-replay.spec.js`,
+  plus `pnpm run landing` (regenerate the fixture first with
+  `pnpm run landing:fixture` after the live tree changes, then
+  `--update-baseline` deliberately). Workflow and current numbers:
+  `docs/landing-attribution.md`.
 - CI runs the same gate only on `v*` release tags
   (`.github/workflows/release.yml`); branches have no CI.
 

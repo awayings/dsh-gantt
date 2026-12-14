@@ -1372,7 +1372,7 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
 
 ## Assistant tools
 
-The host registers six tools on the DSH **tools service** so a native
+The host registers seven tools on the DSH **tools service** so a native
 conversation can read the task tree and write task changes directly. The plugin
 does not call an LLM itself: the model is the normal DSH conversation, the tool
 schemas are the ones below, and every write goes through the store's validation
@@ -1452,6 +1452,7 @@ Update one task's fields.
 | `title` | no | New title |
 | `description` | no | New description: markdown or plain text, up to 4000 characters, trimmed; an empty string clears it |
 | `doneWhen` | no | New completion standard |
+| `moveTo` | no | New parent container: internal id, `ref`, or dotted number — the task moves and becomes that container's last child, taking a new permanent slot while its old siblings keep theirs. The message reports both labels (`1.1.1 → 2.1`). This is the correction path when a landing turned out wrong |
 | `summary` | no | Short note stored as the event detail |
 
 Returns `{ ok: true, message: string }` with the updated task's ref/number,
@@ -1471,18 +1472,23 @@ Record the current round against one task without writing the task tree.
 | `summary` | yes | What the round did; stored as the `track` event detail |
 
 Returns `{ ok: true, message: string }` naming the task and the recorded turn.
-With no `id` and no focused task the call is a `400` (`id is required when this
-conversation has no focused task`); a blank `summary` is a `400` (`summary is
-required`). The event carries the calling conversation id and turn, so a round
-that only reviewed, analyzed, or answered still shows up in the trajectory.
+A blank `summary` is a `400` (`summary is required`). With no `id` and no focused
+task the round summary itself is scored against the whole tree: a decisive
+match records against the best node (the message says why), and everything else
+is refused with the candidates named — the next call re-runs with an explicit
+`id`. The event carries the calling conversation id and turn, so a round that
+only reviewed, analyzed, or answered still shows up in the trajectory.
 
 ### `gantt_create_task`
 
-Create a task appended as the last sibling of the reference task.
+Create a task: the last child of `parent`, the last sibling of the `id`
+reference, or — with neither, in a conversation with no focused task —
+wherever the landing classifier decides.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
-| `id` | no | Reference task: internal id, `ref`, or dotted number; omitted -> the focused task |
+| `parent` | no | Parent container: internal id, `ref`, or dotted number; the new task becomes its last child |
+| `id` | no | Reference task: internal id, `ref`, or dotted number; the new task is appended as its last sibling. Omitted with `parent` absent -> the focused task, else the landing decision |
 | `title` | yes | 1–200 characters |
 | `doneWhen` | no | Verifiable completion standard |
 | `description` | no | Optional note |
@@ -1495,8 +1501,14 @@ sibling's dotted number. The new row is appended as the last sibling under the
 reference's parent and takes that permanent slot; existing siblings keep their
 numbers, and ancestor rollups are recomputed in one transaction. The call
 records a `create` event on the new task, and — when it comes from a
-conversation — a `track` event on the reference with detail
-`sibling task <reference> <title>`.
+conversation — a `track` event on the reference (or the landing container) with
+detail `sibling task <reference> <title>` (or `auto-landing <child>
+<title>`). With no reference, no parent, and no focus, the landing classifier
+scores the whole tree: a decisive landing writes directly with its reason in
+the message and the event detail, a near-duplicate is a `409` pointing at the
+covering task, and anything else refuses the write with up to three candidates
+(each naming the exact `parent=`/`id=` re-call shape). See
+[landing-attribution.md](landing-attribution.md).
 
 ### `gantt_capture`
 
@@ -1521,7 +1533,25 @@ idea-tier marker: it feeds the Inspiration label in the filter row, and while
 dashed bar); filling the standard shapes it. A plain task carrying neither
 field renders solid. The call records a `create` event on the new task and —
 when it comes from a conversation — a `track` event on the container with
-detail `captured idea <child> <title>`.
+detail `captured idea <child> <title>`. With no `id` and no focus the container
+comes from the landing classifier under the same decisive/refuse semantics as
+`gantt_create_task`.
+
+### `gantt_suggest_landing`
+
+Score where one piece of new work attaches — read-only, no write.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `title` | yes | One-line title of the new work; its words drive the scoring |
+| `doneWhen` / `description` | no | Their words join the scoring at full weight |
+| `inspiration` | no | Source quote; joins the scoring at half weight |
+
+Returns `{ ok: true, markdown: string }`: the decision (near-duplicate /
+child / sibling / scattered-line / orphan / ambiguous), the suggested container
+with its label and reason, and when the landing is not decisive the same
+candidate lines a refused write would show. `gantt_context` with `for` =
+title appends the same block to the no-focus overview.
 
 The tools are registered globally on the host, but the context they read is
 per conversation: the focus row keyed by the conversation id is what

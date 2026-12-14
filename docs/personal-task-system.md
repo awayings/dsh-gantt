@@ -544,7 +544,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-six assistant tools to the host; a conversation model reads the focused task
+seven assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 

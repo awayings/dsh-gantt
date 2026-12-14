@@ -238,18 +238,21 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 插件注册给模型的全部工具分三组。
 
-### 每会话六件套（host 注册）
+### 每会话七件套（host 注册）
 
-host 插件在 tools 服务上为**每个会话**注册六个助手工具；写入走 store 校验，自动记录会话与轮次溯源：
+host 插件在 tools 服务上为**每个会话**注册七个助手工具；写入走 store 校验，自动记录会话与轮次溯源：
 
 | 工具 | 说明 |
 | --- | --- |
-| `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；未聚焦时回第一层概览（每条支线连同子任务数与进行中/逾期统计），传 `id` 按父任务逐层下钻。树未变只回一行提示。拆解或回答任务问题前先调用 |
-| `gantt_create_task` | 在聚焦任务的同级末尾追加节点（编号是该任务的固定槽位）；建议带可验证的完成标准 `doneWhen` |
+| `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；未聚焦时回第一层概览（每条支线连同子任务数与进行中/逾期统计），传 `id` 按父任务逐层下钻，传 `for`=一句话标题可在概览后附全树落点建议。树未变只回一行提示。拆解或回答任务问题前先调用 |
+| `gantt_create_task` | 三种落点：传 `parent` → 作为其末位子任务；传 `id` → 在参照任务同级末尾追加；无聚焦且都不传 → 由插件按标题全树判定落点（判定唯一直接写入并给理由，拿不准回 ≤3 个候选，下一轮带 `parent`/`id` 重调）。建议带可验证的完成标准 `doneWhen` |
 | `gantt_decompose` | 把聚焦任务拆成子任务写进树；每个子任务必须带可验证 `doneWhen`；单次最多 100 个，层级不设上限 |
-| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason` |
-| `gantt_track` | 本轮没有任务树写入时的收尾轨迹关联：`summary` 写清本轮做了什么 |
-| `gantt_capture` | 未定型灵感捕捉：在支线或任务下建子任务，不写完成标准、不排期，灵感原话进 `inspiration` 字段，之后由人定型；与 `gantt_create_task` 的分工是「先落账后定型」vs「已定型」 |
+| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason`；`moveTo` 把任务移动到指定容器下作为其末位子任务（误挂纠错出口） |
+| `gantt_track` | 本轮没有任务树写入时的收尾轨迹关联：`summary` 写清本轮做了什么；无聚焦时按 summary 内容全树找最贴合任务，拿不准回候选 |
+| `gantt_capture` | 未定型灵感捕捉：在支线或任务下建子任务，不写完成标准、不排期，灵感原话进 `inspiration` 字段，之后由人定型；无聚焦时同样按标题判定容器；与 `gantt_create_task` 的分工是「先落账后定型」vs「已定型」 |
+| `gantt_suggest_landing` | 只读预判：传一句话标题（可带 `doneWhen`/`description`），返回全树判定——唯一给建议父容器与理由，并列给 ≤3 个候选（各自标明作为子任务还是同级），无覆盖说明无强归属 |
+
+无聚焦会话的落地判定（落点分类器）在 [docs/landing-attribution.md](docs/landing-attribution.md)：整树打分 + 子/兄规则 + 两轮落账，改判定必须过回放门禁。
 
 ### 知识库工具对（gantt-long-run preset 专属）
 
@@ -377,7 +380,7 @@ host 插件在 tools 服务上为**每个会话**注册六个助手工具；写�
 | `src/host/clock.js` | 任务日日期与下一个 08:00（`DSH_GANTT_TZ`，默认 `Asia/Shanghai`） |
 | `src/host/session-titles.js` | 轨迹行的会话标题解析 |
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
-| `src/host/tools.js` | 六件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、自动溯源记录 |
+| `src/host/tools.js` | 七件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录 |
 | `src/host/knowledge.js` | preset 专属知识对（`gantt_knowledge_save` / `gantt_knowledge_query`） |
 | `src/host/dispatch.js` | preset 专属派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |
 | `src/host/notify.js` | 远程完成通知排空：定时把补全的 `dispatch_notices` 以一条轻量消息 steer 进分发会话（`agents` 服务，at-least-once + 过期清扫） |

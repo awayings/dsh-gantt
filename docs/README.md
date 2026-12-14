@@ -21,7 +21,8 @@ and a feature tour.
 | --- | --- | --- |
 | [development.md](development.md) | contributors | Prerequisites, setup, install, toolchain, quality gates, test layout, schema and data layers, task-day clock, dev loop, verification, troubleshooting |
 | [api.md](api.md) | integrators | Complete JSON API reference: twenty-eight routes, auth, the extended task shape, frontier `brief` and the daily report, decompose/schedule/context, brief read/recompute, conversation focus, task trajectory, work-mode bindings, external agents and completion reports, tag-filtered tree/ready reads, assistant tools and background prompt context, request/response examples, errors |
-| [mcp.md](mcp.md) | integrators | The external-agent MCP server: stdio/HTTP transports, authentication, the twelve tools with parameter and return schemas, worker identity and trajectory provenance, database path resolution, Kubernetes scope, troubleshooting |
+| [mcp.md](mcp.md) | integrators | The external-agent MCP server: stdio/HTTP transports, authentication, the thirteen tools with parameter and return schemas, worker identity and trajectory provenance, database path resolution, Kubernetes scope, troubleshooting |
+| [landing-attribution.md](landing-attribution.md) | maintainers, integrators | Where a no-focus conversation's new work attaches: the scoring kernel and child-or-sibling rules, the two-round write flow across the assistant and MCP tools, the `moveTo` correction path, and the replay/case calibration workflow that gates every classifier change |
 | [worker-flow.md](worker-flow.md) | integrators, operators | How a worker joins the shared context store: pull-only model, per-client setup (Codex on macOS, Claude Code), the round loop, decomposition and provenance rules, round-closing discipline, failure modes, smoke tests |
 | [deployment.md](deployment.md) | operators | Deploying the two units of one release tarball: k3s same-Pod sidecar (topology, PVC layout, first install, sidecar-only vs full upgrade, rollback, schema contract), health checks, Claude Code/Codex client setup, token rotation, troubleshooting, legacy systemd appendix |
 | [remote-exec.md](remote-exec.md) | contributors, operators | The safety-gated SSH wrapper for host-side steps: guard rules, audit log, redaction, tests, and the Claude Code HTTP integration it serves |
@@ -41,10 +42,12 @@ contract is [compatibility.md](compatibility.md); it is rewritten when a fact
 changes, and it points at the record that proved the fact. Plans that outlive a
 round go to `proposed/` on first use — the directory is not created ahead of
 need. Open plans: [proposed/2026-12-11-agent-dispatch-design.md](proposed/2026-12-11-agent-dispatch-design.md)
-— the outbox/daemon-transport design behind the remaining dispatch work;
+— the outbox/daemon-transport design behind the remaining dispatch work.
+Implemented plans kept for their evidence:
 [proposed/2026-12-14-task-landing-classifier-design.md](proposed/2026-12-14-task-landing-classifier-design.md)
-— the zero-dependency landing classifier that scores where an unfocused
-conversation's work attaches, and its two-round fallback to the model.
+— the zero-dependency landing classifier design; shipped with one calibration
+change (the empty sibling-margin band folded into the specificity threshold)
+and documented in [landing-attribution.md](landing-attribution.md).
 
 ## Reference notes
 
