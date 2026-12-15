@@ -112,12 +112,22 @@ describe('GET /api/gantt/health/timeline', () => {
       expect(payload.days).toBe(90)
       expect(payload.series.days).toHaveLength(90)
       expect(payload.changes).toEqual([])
-      for (const key of ['sessions', 'attempts', 'uniqueRate', 'multiRate', 'resolves', 'corrections', 'calls', 'focus', 'drilldown', 'errors', 'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast']) {
+      for (const key of [
+        'sessions', 'attempts', 'uniqueRate', 'multiRate', 'resolves', 'corrections', 'calls', 'focus', 'drilldown',
+        'errors', 'recallFallbackRate', 'completionEvidenceRate', 'missedFollowups',
+        'contextCharsP50', 'contextCharsP95', 'focusCharsP50', 'focusCharsP95', 'drilldownCharsP50', 'drilldownCharsP95',
+        'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast',
+      ]) {
         expect(payload.series.metrics[key]).toHaveLength(90)
       }
-      for (const key of ['uniqueRate', 'multiRate', 'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast']) {
+      for (const key of [
+        'uniqueRate', 'multiRate', 'recallFallbackRate', 'completionEvidenceRate',
+        'contextCharsP50', 'contextCharsP95', 'focusCharsP50', 'focusCharsP95', 'drilldownCharsP50', 'drilldownCharsP95',
+        'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast',
+      ]) {
         expect(payload.series.metrics[key].every(value => value === null)).toBe(true)
       }
+      expect(payload.series.metrics.missedFollowups.every(value => value === 0)).toBe(true)
       const blank = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days='), /** @type {any} */ ({ store, titles: { resolve: async () => new Map() } }))
       expect((await blank.json()).days).toBe(90)
       const week = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days=7'), /** @type {any} */ ({ store, titles: { resolve: async () => new Map() } }))
@@ -132,22 +142,37 @@ describe('GET /api/gantt/health/timeline', () => {
     }
   })
 
-  it('passes scanned model usage into the timeline read model', async () => {
+  it('passes scanned model usage and recall rollups into the timeline read model', async () => {
     const store = new GanttStore(':memory:')
     try {
       const daily = vi.fn(async () => ({
         '2026-12-15': { fast: { input: 25, read: 75, write: 0 } },
       }))
+      const recall = vi.fn(async () => ({
+        '2026-12-15': { ganttSessions: 2, fallbackSessions: 1 },
+      }))
       const response = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days=1'), /** @type {any} */ ({
+        store,
+        titles: { resolve: async () => new Map() },
+        modelUsage: { daily, recall, start: () => () => {} },
+      }))
+      const payload = await response.json()
+      expect(daily).toHaveBeenCalledTimes(1)
+      expect(recall).toHaveBeenCalledTimes(1)
+      expect(payload.series.metrics['cacheHit.fast']).toHaveLength(1)
+      expect(payload.series.metrics['cacheHit.fast'][0]).toBeGreaterThan(0)
+      expect(payload.series.metrics['cacheHit.fast'][0]).toBeLessThanOrEqual(1)
+      expect(payload.series.metrics.recallFallbackRate).toEqual([0.5])
+
+      // An older scanner without recall() still serves the route with a null series.
+      const legacy = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days=1'), /** @type {any} */ ({
         store,
         titles: { resolve: async () => new Map() },
         modelUsage: { daily, start: () => () => {} },
       }))
-      const payload = await response.json()
-      expect(daily).toHaveBeenCalledTimes(1)
-      expect(payload.series.metrics['cacheHit.fast']).toHaveLength(1)
-      expect(payload.series.metrics['cacheHit.fast'][0]).toBeGreaterThan(0)
-      expect(payload.series.metrics['cacheHit.fast'][0]).toBeLessThanOrEqual(1)
+      const legacyPayload = await legacy.json()
+      expect(daily).toHaveBeenCalledTimes(2)
+      expect(legacyPayload.series.metrics.recallFallbackRate).toEqual([null])
     } finally {
       store.close()
     }

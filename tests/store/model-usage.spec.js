@@ -123,8 +123,10 @@ describe('createModelUsageScanner', () => {
   it('no-ops when disabled with a null sessions root', async () => {
     const scanner = createModelUsageScanner({ sessionsRoot: null })
     expect(await scanner.daily()).toEqual({})
+    expect(await scanner.recall()).toEqual({})
     const dispose = scanner.start()
     expect(await scanner.daily()).toEqual({})
+    expect(await scanner.recall()).toEqual({})
     dispose()
   })
 
@@ -134,6 +136,16 @@ describe('createModelUsageScanner', () => {
     writeLog(root, '--ws-a--', 'session-1', [
       { type: 'model/selection', time: t1, data: { model: 'go-cheap' } },
       message(t1, undefined, { inputTokens: 100, outputTokens: 10, cacheReadTokens: 100 }),
+      {
+        type: 'tool/call',
+        time: t1,
+        data: { turn: 1, callId: 'call-1', name: 'gantt_context', arguments: '{"id":"3.1.3.1"}' },
+      },
+      {
+        type: 'tool/call',
+        time: t1 + 1000,
+        data: { turn: 1, callId: 'call-2', name: 'bash', arguments: '{"command":"sqlite3 tasks.db \\"SELECT 1\\""}' },
+      },
     ])
     // Older generation in the same session directory must be ignored.
     writeLog(root, '--ws-a--', 'session-1', [
@@ -149,24 +161,71 @@ describe('createModelUsageScanner', () => {
     const cachePath = path.join(root, 'cache', 'usage.json')
     const scanner = createModelUsageScanner({ sessionsRoot: root, cachePath })
     const [first, concurrent] = await Promise.all([scanner.daily(), scanner.daily()])
+    const [recallFirst, recallConcurrent] = await Promise.all([scanner.recall(), scanner.recall()])
     expect(first).toEqual(concurrent)
+    expect(recallFirst).toEqual(recallConcurrent)
+    expect(recallFirst).toEqual({
+      '2026-12-14': { ganttSessions: 1, fallbackSessions: 1 },
+    })
     expect(first).toEqual({
       '2026-12-14': {
         'go-cheap': { input: 100, read: 100, write: 0 },
         fast: { input: 50, read: 150, write: 50 },
       },
     })
-    expect(JSON.parse(fs.readFileSync(cachePath, 'utf8')).version).toBe(1)
+    const persisted = JSON.parse(fs.readFileSync(cachePath, 'utf8'))
+    expect(persisted.version).toBe(2)
+    expect(persisted.files[Object.keys(persisted.files).find(file => file.includes('session-1'))].recall).toEqual({
+      '2026-12-14': { ganttRead: true, dbFallback: true, historyFallback: false },
+    })
 
     // A second scanner loads the persisted cache and skips unchanged logs.
     const readSpy = vi.spyOn(fs.promises, 'readFile')
     const warm = createModelUsageScanner({ sessionsRoot: root, cachePath })
     expect(await warm.daily()).toEqual(first)
+    expect(await warm.recall()).toEqual(recallFirst)
     expect(readSpy.mock.calls.filter(call => String(call[0]).endsWith('.zstd'))).toHaveLength(0)
 
-    // Within the refresh TTL, daily() serves memory without touching disk.
+    // Within the refresh TTL, daily() and recall() serve memory without touching disk.
     const cached = await warm.daily()
     expect(cached).toEqual(first)
+    expect(await warm.recall()).toEqual(recallFirst)
+  })
+
+  it('rebuilds v1 caches and rescans logs whose cached recall rollup is invalid', async () => {
+    const root = tempDir()
+    const t1 = Date.parse('2026-12-14T10:00:00.000Z')
+    const log = writeLog(root, '--ws--', 'session-1', [
+      message(t1, 'fast', { inputTokens: 40, cacheReadTokens: 60 }),
+      { type: 'tool/call', time: t1, data: { name: 'gantt_context', arguments: '{}' } },
+      { type: 'tool/call', time: t1 + 1000, data: { name: 'session_search', arguments: '{}' } },
+    ])
+    const info = fs.statSync(log)
+    const cachePath = path.join(root, 'usage.json')
+
+    // A v1 cache is discarded and rebuilt with the recall rollup.
+    fs.writeFileSync(cachePath, JSON.stringify({
+      version: 1,
+      files: { [log]: { mtimeMs: info.mtimeMs, size: info.size, days: {} } },
+    }))
+    const fromV1 = createModelUsageScanner({ sessionsRoot: root, cachePath })
+    expect(await fromV1.recall()).toEqual({
+      '2026-12-14': { ganttSessions: 1, fallbackSessions: 1 },
+    })
+    expect(JSON.parse(fs.readFileSync(cachePath, 'utf8')).version).toBe(2)
+
+    // A v2 cache with a matching fingerprint but damaged recall data forces a re-parse.
+    for (const recall of [undefined, null, [], 'broken', { '2026-12-14': null }]) {
+      fs.writeFileSync(cachePath, JSON.stringify({
+        version: 2,
+        files: { [log]: { mtimeMs: info.mtimeMs, size: info.size, days: { '2026-12-14': { fast: { input: 1, read: 1, write: 0 } } }, recall } },
+      }))
+      const scanner = createModelUsageScanner({ sessionsRoot: root, cachePath })
+      expect(await scanner.recall()).toEqual({
+        '2026-12-14': { ganttSessions: 1, fallbackSessions: 1 },
+      })
+      expect((await scanner.daily())['2026-12-14'].fast).toEqual({ input: 40, read: 60, write: 0 })
+    }
   })
 
   it('re-reads changed logs, prunes deleted logs, and keeps stale data on mid-write frames', async () => {
@@ -218,7 +277,7 @@ describe('createModelUsageScanner', () => {
     const info = fs.statSync(log)
     const cachePath = path.join(root, 'usage.json')
 
-    for (const bad of ['{not json', 'null', '{"version":99,"files":{}}', '{"version":1,"files":[]}']) {
+    for (const bad of ['{not json', 'null', '{"version":99,"files":{}}', '{"version":1,"files":[]}', '{"version":2,"files":[]}']) {
       fs.writeFileSync(cachePath, bad)
       const scanner = createModelUsageScanner({ sessionsRoot: root, cachePath })
       expect((await scanner.daily())['2026-12-14'].fast).toEqual({ input: 40, read: 60, write: 0 })
@@ -227,9 +286,9 @@ describe('createModelUsageScanner', () => {
     // Matching fingerprint but non-object rollup forces a re-parse; malformed
     // sibling entries in the cache are skipped during aggregation.
     fs.writeFileSync(cachePath, JSON.stringify({
-      version: 1,
+      version: 2,
       files: {
-        [log]: { mtimeMs: info.mtimeMs, size: info.size, days: 'broken' },
+        [log]: { mtimeMs: info.mtimeMs, size: info.size, days: 'broken', recall: {} },
         '/gone/empty.jsonl.zstd': { mtimeMs: 1, size: 1, days: null },
         '/gone/bad-day.jsonl.zstd': { mtimeMs: 1, size: 1, days: { '2026-12-14': null } },
         '/gone/good.jsonl.zstd': {
@@ -254,8 +313,8 @@ describe('createModelUsageScanner', () => {
     const cachePath = path.join(root, 'usage.json')
     for (const days of [null, [], { '2026-12-14': null }, { '2026-12-14': { fast: null } }, { '2026-12-14': { fast: { input: 'x' } } }]) {
       fs.writeFileSync(cachePath, JSON.stringify({
-        version: 1,
-        files: { [log]: { mtimeMs: info.mtimeMs, size: info.size, days } },
+        version: 2,
+        files: { [log]: { mtimeMs: info.mtimeMs, size: info.size, days, recall: {} } },
       }))
       const scanner = createModelUsageScanner({ sessionsRoot: root, cachePath })
       expect((await scanner.daily())['2026-12-14'].fast).toEqual({ input: 40, read: 60, write: 0 })

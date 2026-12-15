@@ -25,9 +25,11 @@ const KIND_PRIORITY = ['version', 'task_done', 'commit']
 /** Tooltip lines before the remaining bucket entries collapse into "+N more". */
 const TOOLTIP_PREVIEW = 6
 
+/** @typedef {'count' | 'percent' | 'chars'} MetricKind */
+
 /** The curated per-day metrics; `kind` picks the card and delta formats. */
 const METRICS = [
-  ...CACHE_HIT_MODELS.map(model => ({ key: cacheHitMetricKey(model), kind: 'percent' })),
+  ...CACHE_HIT_MODELS.map(model => ({ key: cacheHitMetricKey(model), kind: /** @type {MetricKind} */ ('percent') })),
   { key: 'attempts', kind: 'count' },
   { key: 'uniqueRate', kind: 'percent' },
   { key: 'multiRate', kind: 'percent' },
@@ -38,18 +40,38 @@ const METRICS = [
   { key: 'focus', kind: 'count' },
   { key: 'drilldown', kind: 'count' },
   { key: 'errors', kind: 'count' },
+  { key: 'recallFallbackRate', kind: 'percent' },
+  { key: 'completionEvidenceRate', kind: 'percent' },
+  { key: 'missedFollowups', kind: 'count' },
+  { key: 'contextCharsP50', kind: 'chars' },
+  { key: 'contextCharsP95', kind: 'chars' },
+  { key: 'focusCharsP50', kind: 'chars' },
+  { key: 'focusCharsP95', kind: 'chars' },
+  { key: 'drilldownCharsP50', kind: 'chars' },
+  { key: 'drilldownCharsP95', kind: 'chars' },
   { key: 'treeTotal', kind: 'count' },
   { key: 'doneWhenCoverage', kind: 'percent' },
 ]
 
 /**
+ * Compact character-count text (for example `840` or `17.5k`).
+ * @param {number} value
+ * @returns {string}
+ */
+export function formatChars(value) {
+  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  return String(Math.round(value))
+}
+
+/**
  * One metric value as compact text; an em dash when the day has no value.
  * @param {number | null} value
- * @param {'count' | 'percent'} kind
+ * @param {MetricKind} kind
  */
 export function metricText(value, kind) {
   if (typeof value !== 'number') return '—'
   if (kind === 'percent') return `${(value * 100).toFixed(1)}%`
+  if (kind === 'chars') return formatChars(value)
   const rounded = Math.round(value * 10) / 10
   return String(rounded)
 }
@@ -76,7 +98,7 @@ export function meanOf(values, from, to) {
  * Y domain of one series: percentages stay on the full 0..1 scale so a move
  * from 30% to 60% reads as a movement, not as a full-chart jump.
  * @param {(number | null)[]} values
- * @param {'count' | 'percent'} kind
+ * @param {MetricKind} kind
  */
 export function yDomain(values, kind) {
   if (kind === 'percent') return { min: 0, max: 1 }
@@ -167,7 +189,7 @@ export function deltaAround(axis, values, day) {
 
 /**
  * Render the before/after delta pill shared by bucket and single-change rows.
- * @param {{ delta: { before: number, after: number } | null, kind: 'count' | 'percent', t: (key: string) => string }} props
+ * @param {{ delta: { before: number, after: number } | null, kind: MetricKind, t: (key: string) => string }} props
  */
 function DeltaText({ delta, kind, t }) {
   const tone = delta === null ? '' : delta.after > delta.before ? 'up' : delta.after < delta.before ? 'down' : ''
@@ -347,7 +369,7 @@ export function TrendPage({ ctx }) {
 
 /**
  * One metric card: the window headline plus a per-day sparkline.
- * @param {{ entry: { key: string, kind: 'count' | 'percent' }, values: (number | null)[],
+ * @param {{ entry: { key: string, kind: MetricKind }, values: (number | null)[],
  *   selected: boolean, onSelect: () => void, t: (key: string) => string }} props
  */
 function MetricCard({ entry, values, selected, onSelect, t }) {
@@ -355,8 +377,8 @@ function MetricCard({ entry, values, selected, onSelect, t }) {
   let headline = '—'
   let hint = ''
   if (numeric.length > 0) {
-    if (entry.kind === 'percent') {
-      headline = metricText(numeric.reduce((left, right) => left + right, 0) / numeric.length, 'percent')
+    if (entry.kind === 'percent' || entry.kind === 'chars') {
+      headline = metricText(numeric.reduce((left, right) => left + right, 0) / numeric.length, entry.kind)
       hint = t('trend.card.mean')
     } else {
       headline = String(Math.round(numeric.reduce((left, right) => left + right, 0) * 10) / 10)
@@ -405,7 +427,7 @@ export function sparkSegments(values) {
 /**
  * The main chart: grid, axis labels, the metric line, and one clickable
  * aggregated marker per time bucket on a single top lane.
- * @param {{ axis: string[], values: (number | null)[], kind: 'count' | 'percent',
+ * @param {{ axis: string[], values: (number | null)[], kind: MetricKind,
  *   buckets: any[], selected: string | null, onSelect: (bucket: any) => void,
  *   t: (key: string) => string }} props
  */
@@ -420,7 +442,7 @@ function Chart({ axis, values, kind, buckets, selected, onSelect, t }) {
   const gridlines = [0, 0.25, 0.5, 0.75, 1].map((share) => {
     const value = domain.min + span * share
     const y = yOf(value)
-    const label = kind === 'percent' ? `${Math.round(value * 100)}%` : String(Math.round(value * 10) / 10)
+    const label = kind === 'percent' ? `${Math.round(value * 100)}%` : metricText(value, kind)
     return h('g', { key: `grid-${share}` },
       h('line', { className: 'trend-gridline', x1: MARGIN.left, x2: MARGIN.left + innerWidth, y1: y, y2: y }),
       h('text', { className: 'trend-axis-text', x: MARGIN.left - 6, y: y + 3, textAnchor: 'end' }, label),
@@ -498,7 +520,7 @@ function Chart({ axis, values, kind, buckets, selected, onSelect, t }) {
  * subject, and bucket-level delta; expands to the individual change rows.
  * @param {{ bucket: any, expanded: boolean, selected: boolean, selectedChangeId: string | null,
  *   onToggle: () => void, onSelectChange: (id: string) => void, axis: string[], values: (number | null)[],
- *   kind: 'count' | 'percent', locale: string, t: (key: string) => string }} props
+ *   kind: MetricKind, locale: string, t: (key: string) => string }} props
  */
 function ChangeBucket({ bucket, expanded, selected, selectedChangeId, onToggle, onSelectChange, axis, values, kind, locale, t }) {
   const delta = deltaAround(axis, values, bucket.day)
@@ -568,7 +590,7 @@ function ChangeBucket({ bucket, expanded, selected, selectedChangeId, onToggle, 
  * One individual change row inside an expanded bucket: what went live, when,
  * its task link, and the selected metric's mean around that exact marker.
  * @param {{ change: any, index: number, axis: string[], values: (number | null)[],
- *   kind: 'count' | 'percent', selected: boolean, onSelect: () => void,
+ *   kind: MetricKind, selected: boolean, onSelect: () => void,
  *   locale: string, t: (key: string) => string }} props
  */
 function ChangeItem({ change, index, axis, values, kind, selected, onSelect, locale, t }) {

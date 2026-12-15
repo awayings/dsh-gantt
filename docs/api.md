@@ -882,6 +882,10 @@ curl -s 'http://127.0.0.1:3080/api/gantt/health/timeline?days=90'
 carries the continuous day axis (`days`, task-day zone) and one aligned array
 per metric: `sessions`, `attempts`, `uniqueRate`, `multiRate`, `resolves`,
 `corrections`, `calls`, `focus`, `drilldown`, `errors` from the usage ledger,
+memory-replacement series `contextCharsP50` / `contextCharsP95`,
+`focusCharsP50` / `focusCharsP95`, `drilldownCharsP50` / `drilldownCharsP95`
+(percentile payload chars), `recallFallbackRate` (session scan),
+`completionEvidenceRate` and `missedFollowups` (completion ledger),
 `cacheHit.go-cheap` / `cacheHit.go-pro` / `cacheHit.fast` from the incremental
 session-log usage scan (`src/host/model-usage.js`, weighted
 `cacheRead / (input + cacheRead + cacheWrite)` per task day), and `treeTotal` /

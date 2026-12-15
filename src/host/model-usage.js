@@ -3,8 +3,10 @@
 // Decompression runs asynchronously on the libuv thread pool, never blocking
 // the host event loop; each file's per-day token buckets are cached by
 // (mtimeMs, size) so a steady-state timeline read only re-reads the sessions
-// touched since the previous pass. Best-effort throughout: missing logs,
-// mid-write trailing frames, or an unwritable cache never fail a route.
+// touched since the previous pass. The same pass also folds cross-session
+// recall fallback flags (see session-recall.js). Best-effort throughout:
+// missing logs, mid-write trailing frames, or an unwritable cache never fail
+// a route.
 
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -12,13 +14,14 @@ import path from 'node:path'
 import { zstdDecompress } from 'node:zlib'
 import { promisify } from 'node:util'
 import { CACHE_HIT_MODELS } from '../shared/model-usage.js'
+import { aggregateSessionRecall, isSessionRecall, parseSessionRecall } from './session-recall.js'
 import { resolveDatabasePath } from './store/db.js'
 import { todayIso } from './tree.js'
 
 const decompress = promisify(zstdDecompress)
 
 /** Bump when the persisted per-file rollup shape changes. */
-const CACHE_VERSION = 1
+const CACHE_VERSION = 2
 /** Minimum gap between automatic re-scans triggered by timeline reads. */
 const REFRESH_INTERVAL_MS = 30_000
 /** Concurrent session logs read and decompressed per batch. */
@@ -28,10 +31,14 @@ const SESSION_LOG_PATTERN = /^session\.v(\d+)\.jsonl\.zstd$/
 /**
  * @typedef {{ input: number, read: number, write: number }} TokenBucket
  * @typedef {Record<string, Record<string, TokenBucket>>} DailyModelUsage
- * @typedef {{ mtimeMs: number, size: number, days: DailyModelUsage }} FileEntry
+ * @typedef {import('./session-recall.js').SessionRecall} SessionRecall
+ * @typedef {import('./session-recall.js').DailyRecallUsage} DailyRecallUsage
+ * @typedef {{ mtimeMs: number, size: number, days: DailyModelUsage, recall: SessionRecall }} FileEntry
  * @typedef {{ version: number, files: Record<string, FileEntry> }} CacheDocument
+ * @typedef {{ daily: DailyModelUsage, recall: DailyRecallUsage }} ScanTotals
  * @typedef {object} ModelUsageScanner
  * @property {(force?: boolean) => Promise<DailyModelUsage>} daily
+ * @property {(force?: boolean) => Promise<DailyRecallUsage>} recall
  * @property {() => () => void} start
  */
 
@@ -183,12 +190,12 @@ async function listSessionLogs(sessionsRoot) {
  * incomplete trailing zstd frame) or unreadable, so the caller keeps the
  * previous fingerprint and retries on the next pass.
  * @param {string} file
- * @returns {Promise<DailyModelUsage | null>}
+ * @returns {Promise<{ days: DailyModelUsage, recall: SessionRecall } | null>}
  */
 async function readLogUsage(file) {
   try {
-    const decoded = await decompress(await readFile(file))
-    return parseSessionUsage(decoded.toString('utf8'))
+    const text = (await decompress(await readFile(file))).toString('utf8')
+    return { days: parseSessionUsage(text), recall: parseSessionRecall(text) }
   } catch {
     return null
   }
@@ -226,6 +233,7 @@ export function createModelUsageScanner(options = {}) {
   if (sessionsRoot === null) {
     return {
       daily: async () => ({}),
+      recall: async () => ({}),
       start: () => () => {},
     }
   }
@@ -234,13 +242,13 @@ export function createModelUsageScanner(options = {}) {
   let cache = null
   let lastScanAt = 0
   let disposed = false
-  /** @type {Promise<DailyModelUsage> | null} */
+  /** @type {Promise<ScanTotals> | null} */
   let inFlight = null
 
   /**
-   * Aggregate all cached files into one day → model → buckets map.
+   * Aggregate all cached files into token buckets and recall session counts.
    * @param {CacheDocument} document
-   * @returns {DailyModelUsage}
+   * @returns {ScanTotals}
    */
   const aggregate = (document) => {
     /** @type {DailyModelUsage} */
@@ -258,7 +266,10 @@ export function createModelUsageScanner(options = {}) {
         }
       }
     }
-    return totals
+    return {
+      daily: totals,
+      recall: aggregateSessionRecall(Object.values(document.files).map(entry => entry.recall)),
+    }
   }
 
   /**
@@ -280,7 +291,7 @@ export function createModelUsageScanner(options = {}) {
 
   /**
    * @param {boolean} [force]
-   * @returns {Promise<DailyModelUsage>}
+   * @returns {Promise<ScanTotals>}
    */
   const refresh = (force = false) => {
     if (inFlight !== null) return inFlight
@@ -300,14 +311,14 @@ export function createModelUsageScanner(options = {}) {
         const scanned = await Promise.all(batch.map(async (log) => {
           const previous = current.files[log.file]
           if (previous !== undefined && previous.mtimeMs === log.mtimeMs && previous.size === log.size
-            && isDailyUsage(previous.days)) {
+            && isDailyUsage(previous.days) && isSessionRecall(previous.recall)) {
             return { file: log.file, entry: previous, fresh: false }
           }
-          const days = await readLogUsage(log.file)
-          if (days === null) {
+          const parsed = await readLogUsage(log.file)
+          if (parsed === null) {
             return { file: log.file, entry: previous, fresh: false }
           }
-          return { file: log.file, entry: { mtimeMs: log.mtimeMs, size: log.size, days }, fresh: true }
+          return { file: log.file, entry: { mtimeMs: log.mtimeMs, size: log.size, ...parsed }, fresh: true }
         }))
         for (const item of scanned) {
           if (item.entry !== undefined) files[item.file] = item.entry
@@ -325,7 +336,8 @@ export function createModelUsageScanner(options = {}) {
   }
 
   return {
-    daily: () => refresh(false),
+    daily: async () => (await refresh(false)).daily,
+    recall: async () => (await refresh(false)).recall,
     start: () => {
       disposed = false
       const warm = async () => {

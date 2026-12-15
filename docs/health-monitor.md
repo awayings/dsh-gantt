@@ -145,6 +145,47 @@ rewritten and a host that was down all day simply has no row. Days without a
 rate denominator or snapshot read `null` and break the chart line instead of
 bridging the gap.
 
+**Memory-replacement series.** Four groups validate whether Gantt focus/context
+can replace the former memory plugin:
+
+- **Context size** — `contextCharsP50` / `contextCharsP95` (all non-cached
+  context reads), `focusCharsP50` / `focusCharsP95`, and `drilldownCharsP50` /
+  `drilldownCharsP95`. Values are `meta.chars` from `usage_events` rows with
+  `kind = 'context'` (finite, non-negative), bucketed by task day; a row with
+  `meta.cached === true` is excluded because it served no payload. The mode is
+  `meta.mode` when present, else `result` (`focus` / `drilldown`), and a
+  `gantt_search` event never lands in the focus or drill-down bucket. Percentiles
+  sort the day's samples and linearly interpolate at `index = (n - 1) * p`;
+  a day with no sample reads `null`.
+- **Recall fallback rate** — `recallFallbackRate`. The same incremental session
+  scanner that folds model usage also parses `tool/call` events (direct or
+  inside `toolbox { action: 'call' }`): a session-day is a Gantt recall read
+  when it calls `gantt_context`, `gantt_search`, or `gantt_suggest_landing`;
+  it is a fallback when that same session-day also reads the SQLite database
+  (`bash`/shell with `tasks.db` plus `SELECT` / `sqlite3` / `DatabaseSync` /
+  `mode=ro`, or `sqlite3` / `node:sqlite`; pure write statements excluded) or
+  digs through history (`hermes-history`, `session_search`,
+  `sessions_search`, or `grep`/`read`/shell touching
+  `.../sessions/.../session.vN.jsonl`). The daily value is
+  `sessions with a Gantt read and any fallback / sessions with a Gantt read`;
+  days with no Gantt-read session read `null`. The per-file cache
+  (`model-usage-cache.json`) is version 2: each entry stores both its model
+  `days` and its per-day `recall` flags; a v1 cache is discarded and rebuilt.
+- **Completion evidence rate** — `completionEvidenceRate`. Live `complete`
+  events from `task_events` joined with `tasks` are deduplicated per
+  `(task_id, task_day)` keeping that day's latest completion. A completion is
+  evidence-complete when `session_id` is non-empty, it has a `turn` (or an
+  external `agent:` session id), `detail` is non-empty, and the detail is not
+  the mechanical status-only text `/^状态\s*\S+，进度\s*\d+%$/`. The daily value
+  is `evidenced / completions`; a day with no completion reads `null`.
+- **Missed follow-ups** — `missedFollowups`. Among the same daily
+  representative completions, a task is counted when its detail carries a
+  follow-up marker (`待办`, `后续`, `下一步`, `遗留`, `剩余`, `跟进`, `尚未`,
+  `未做`, or `TODO`), the completion is at least 24 hours before the read (the
+  grace window has closed), and no task was created in
+  `(completedAt, completedAt + 24h]` as its child (`parent_id = task.id`) or
+  sibling (`parent_id = task.parent_id`). Days without completions read `0`.
+
 **Historical backfill.** Rows for days before the ledgers existed are appended
 with `pnpm run backfill:timeline`: by default it runs against a temporary
 snapshot of the database, and `--write` appends to the live one (`--db`,
@@ -172,12 +213,15 @@ The numerator and denominator match DSH's own cache-hit display
 (`dsh-client-ui-chat` `billedInputTokens`). They are folded from durable
 `assistant/message` events in `<DSH_HOME>/sessions/*/*/session.vN.jsonl.zstd`
 by `src/host/model-usage.js`: an event's `source.model` wins over the session's
-latest `request/header` / `model/selection` route. Decompression runs on the
-libuv thread pool (`zlib.zstdDecompress`), and per-file rollups are cached by
-`(mtimeMs, size)` in `<DSH_HOME>/gantt/model-usage-cache.json` so steady-state
-reads only scan changed logs. A mid-write trailing frame, an unreadable log, or
-a missing `DSH_HOME` skips the file without failing the route; days with no
-calls for a tracked model read `null` and break that model's line.
+latest `request/header` / `model/selection` route. The same scanner exposes
+`recall()` for the memory-replacement fallback series and shares one in-flight
+refresh and cache (`CACHE_VERSION = 2`) with `daily()`. Decompression runs on
+the libuv thread pool (`zlib.zstdDecompress`), and per-file rollups are cached
+by `(mtimeMs, size)` in `<DSH_HOME>/gantt/model-usage-cache.json` so
+steady-state reads only scan changed logs. A mid-write trailing frame, an
+unreadable log, or a missing `DSH_HOME` skips the file without failing the
+route; days with no calls for a tracked model read `null` and break that
+model's line.
 
 **Change markers.** Every host boot appends to the `change_events` ledger
 (`src/host/store/changes.js`): one `version` row stamped with the boot

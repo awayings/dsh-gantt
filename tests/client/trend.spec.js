@@ -20,6 +20,7 @@ import {
   axisStep,
   bucketChanges,
   deltaAround,
+  formatChars,
   metricText,
   meanOf,
   sparkSegments,
@@ -48,6 +49,15 @@ function timelinePayload(overrides = {}) {
     focus: [2, 1, 3, 0, 1, 4, 2, 1, 2, 1],
     drilldown: [1, 0, 2, 0, 1, 3, 2, 0, 1, 1],
     errors: [0, 0, 1, 0, 0, 1, 0, 0, 0, 0],
+    recallFallbackRate: [0, 0.25, 0, null, 0.1, 0.2, 0, 0, 0.1, 0],
+    completionEvidenceRate: [1, 0.5, 1, null, 1, 0.8, 1, 1, 0.9, 1],
+    missedFollowups: [0, 1, 0, 0, 0, 2, 0, 0, 1, 0],
+    contextCharsP50: [1200, 800, 1500, null, 900, 2000, 1300, 1100, 1400, 1200],
+    contextCharsP95: [4000, 3000, 4500, null, 3500, 5500, 4200, 4100, 4300, 4000],
+    focusCharsP50: [1000, 700, 1200, null, 800, 1600, 1100, 900, 1200, 1000],
+    focusCharsP95: [3500, 2500, 3800, null, 3000, 4800, 3600, 3500, 3700, 3500],
+    drilldownCharsP50: [1500, 900, 1800, null, 1000, 2200, 1500, 1300, 1600, 1400],
+    drilldownCharsP95: [4500, 3500, 5000, null, 4000, 6000, 4800, 4600, 5000, 4500],
     treeTotal: [null, null, 40, 41, 41, 42, 42, 43, 43, 44],
     doneWhenCoverage: [null, null, 0.5, 0.5, 0.52, 0.52, 0.55, 0.55, 0.6, 0.6],
   }
@@ -163,10 +173,18 @@ describe('trend page registration and dictionaries', () => {
 })
 
 describe('trend chart helpers', () => {
-  it('formats counts and percentages with an em dash for gaps', () => {
+  it('formats counts, percentages, and character sizes with an em dash for gaps', () => {
     expect(metricText(0.5678, 'percent')).toBe('56.8%')
     expect(metricText(12.34, 'count')).toBe('12.3')
+    expect(metricText(840, 'chars')).toBe('840')
+    expect(metricText(1266.67, 'chars')).toBe('1.3k')
+    expect(metricText(17_500, 'chars')).toBe('17.5k')
     expect(metricText(null, 'count')).toBe('—')
+    expect(metricText(null, 'chars')).toBe('—')
+    expect(formatChars(999)).toBe('999')
+    expect(formatChars(1000)).toBe('1k')
+    expect(formatChars(1750)).toBe('1.8k')
+    expect(formatChars(-1500)).toBe('-1.5k')
   })
 
   it('splits a series into defined segments, breaking at gaps', () => {
@@ -178,6 +196,7 @@ describe('trend chart helpers', () => {
   it('pins percentages to the full 0..1 domain and counts to their max', () => {
     expect(yDomain([0.3, 0.6, null], 'percent')).toEqual({ min: 0, max: 1 })
     expect(yDomain([2, 8, null], 'count')).toEqual({ min: 0, max: 9.2 })
+    expect(yDomain([1200, 4000, null], 'chars')).toEqual({ min: 0, max: 4600 })
     expect(yDomain([], 'count')).toEqual({ min: 0, max: 1 })
   })
 
@@ -244,23 +263,35 @@ describe('trend chart helpers', () => {
 })
 
 describe('trend page rendering', () => {
-  it('renders fifteen metric cards including the three model cache hit rates', async () => {
+  it('renders twenty-four metric cards including cache hit and memory-replacement metrics', async () => {
     const { view } = await renderTrend()
     expect(text(view.container, '.gantt-title')).toBe('Metric timeline')
     const cards = qa(view.container, '[data-section="metrics"] .health-card')
-    expect(cards).toHaveLength(15)
+    expect(cards).toHaveLength(24)
     expect(text(cards[0], '.health-card-label')).toBe('go-cheap cache hit')
     expect(text(cards[0], '.health-card-hint')).toBe('window mean')
     expect(text(cards[0], '.health-card-value')).toBe('96.0%')
     expect(text(cards[1], '.health-card-label')).toBe('go-pro cache hit')
     expect(text(cards[2], '.health-card-label')).toBe('fast cache hit')
+    // Memory-replacement cards: percent means, count total, and compact chars means.
+    expect(text(cards[13], '.health-card-label')).toBe('Recall fallback rate')
+    expect(text(cards[13], '.health-card-value')).toBe('7.2%')
+    expect(text(cards[13], '.health-card-hint')).toBe('window mean')
+    expect(text(cards[14], '.health-card-label')).toBe('Completion evidence rate')
+    expect(text(cards[14], '.health-card-value')).toBe('91.1%')
+    expect(text(cards[15], '.health-card-label')).toBe('Missed follow-up tasks')
+    expect(text(cards[15], '.health-card-value')).toBe('4')
+    expect(text(cards[15], '.health-card-hint')).toBe('window total')
+    expect(text(cards[16], '.health-card-label')).toBe('Context chars P50')
+    expect(text(cards[16], '.health-card-value')).toBe('1.3k')
+    expect(text(cards[16], '.health-card-hint')).toBe('window mean')
     // The attempts card is selected by default; its headline is the window total.
     const selected = q(view.container, '[data-section="metrics"] .health-card[data-selected="true"]')
     expect(selected.getAttribute('data-metric')).toBe('attempts')
     expect(text(selected, '.health-card-value')).toBe('20')
     expect(text(selected, '.health-card-hint')).toBe('window total')
     // Series with gaps break into extra polyline segments.
-    expect(qa(view.container, '.trend-card-spark polyline').length).toBeGreaterThanOrEqual(15)
+    expect(qa(view.container, '.trend-card-spark polyline').length).toBeGreaterThanOrEqual(24)
     // Same-day version + commit aggregate into one dot with a count badge.
     const chart = q(view.container, '.trend-chart')
     expect(qa(chart, 'polyline.trend-line')).toHaveLength(1)
@@ -291,6 +322,26 @@ describe('trend page rendering', () => {
     expect(qa(chart, '.trend-axis-text')[4].textContent).toBe('100%')
     // One null day (2026-12-09) splits the series into two segments.
     expect(qa(chart, 'polyline.trend-line')).toHaveLength(2)
+  })
+
+  it('plots memory-replacement metrics with compact character axes and deltas', async () => {
+    const { view } = await renderTrend()
+    click(q(view.container, '.health-card[data-metric="focusCharsP50"]'))
+    await flush()
+    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Focus chars P50')
+    const chart = q(view.container, '.trend-chart')
+    // The null day splits the chars series into two segments.
+    expect(qa(chart, 'polyline.trend-line')).toHaveLength(2)
+    // Y-axis gridline labels use compact character counts.
+    expect(qa(chart, '.trend-axis-text').some(node => node.textContent.endsWith('k'))).toBe(true)
+    // Delta pills format chars with the same compact text.
+    const head = q(view.container, '.trend-bucket-head')
+    expect(text(head, '.trend-change-delta')).toContain('k')
+
+    click(q(view.container, '.health-card[data-metric="recallFallbackRate"]'))
+    await flush()
+    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Recall fallback rate')
+    expect(qa(q(view.container, '.trend-chart'), 'polyline.trend-line')).toHaveLength(2)
   })
 
   it('aggregates crowded multi-day buckets on long windows', async () => {
@@ -471,6 +522,15 @@ describe('trend page rendering', () => {
           focus: [0, 0],
           drilldown: [0, 0],
           errors: [0, 0],
+          recallFallbackRate: [null, null],
+          completionEvidenceRate: [null, null],
+          missedFollowups: [0, 0],
+          contextCharsP50: [null, null],
+          contextCharsP95: [null, null],
+          focusCharsP50: [null, null],
+          focusCharsP95: [null, null],
+          drilldownCharsP50: [null, null],
+          drilldownCharsP95: [null, null],
           treeTotal: [null, null],
           doneWhenCoverage: [null, null],
         },
@@ -485,7 +545,12 @@ describe('trend page rendering', () => {
     expect(text(cards[3], '.health-card-value')).toBe('0')
     expect(text(cards[4], '.health-card-value')).toBe('—')
     expect(text(cards[13], '.health-card-value')).toBe('—')
-    expect(q(cards[13], '.trend-card-spark')).toBeNull()
+    expect(text(cards[14], '.health-card-value')).toBe('—')
+    expect(text(cards[15], '.health-card-value')).toBe('0')
+    expect(text(cards[16], '.health-card-value')).toBe('—')
+    expect(q(cards[16], '.trend-card-spark')).toBeNull()
+    expect(text(cards[22], '.health-card-value')).toBe('—')
+    expect(q(cards[22], '.trend-card-spark')).toBeNull()
     // The selected attempts series is defined (all zero), so one flat line.
     expect(qa(q(view.container, '.trend-chart'), 'polyline.trend-line')).toHaveLength(1)
     expect(qa(view.container, '.trend-marker-dot')).toHaveLength(0)
