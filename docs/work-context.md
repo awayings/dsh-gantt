@@ -20,13 +20,14 @@ part of the system prompt and cannot change the renderers below.
 
 ## Static protocol section
 
-`PROTOCOL_SECTION` is a constant. It explains the work-mode contract: the
-conversation is its task's content-dedicated main conversation, writes go
-through the assistant tools, provenance is recorded automatically, and every
-round must close with exactly one of `gantt_track`, `gantt_update_task`,
-`gantt_decompose`, or `gantt_create_task`. It also spells out how to close each
-kind of round (complete, partial, decomposition-only, blocked). It carries no
-task data, so it never invalidates the prompt cache.
+`PROTOCOL_SECTION` is a constant. It carries only the closing policy: for a
+conversation that has a focus (or task mapping), a round ends with a Gantt
+write call, and the short status mapping (`done` / partial → update + decompose
+/ `blocked` + `blockedReason` / `waiting`). Detailed tool semantics stay in the
+tool descriptions, which are fetched on demand through `toolbox`; the
+explanation of the injected focus context stays with the workspace instructions
+rather than being repeated here. It carries no task data, so it never
+invalidates the prompt cache.
 
 ## Dynamic focus context
 

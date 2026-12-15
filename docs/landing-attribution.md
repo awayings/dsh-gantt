@@ -65,8 +65,10 @@ LLM.
   appends the same block to the overview.
 - MCP: `suggest_landing` (read-only decision), `update_task` takes
   `parentId` for the move; the worker guide and instructions name them.
-- `PROTOCOL_SECTION` tells every conversation the no-focus write path and
-  the correction exit.
+- The no-focus write path and the correction exit live in the tool
+  descriptions (`gantt_create_task`, `gantt_capture`, `gantt_track`,
+  `gantt_update_task`); `PROTOCOL_SECTION` stays scoped to focused sessions
+  and keeps only the round-closing policy.
 
 ## Calibration: the numbers and the gate
 

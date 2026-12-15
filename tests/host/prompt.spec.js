@@ -63,23 +63,29 @@ describe('focused task prompt context', () => {
 })
 
 describe('task protocol section', () => {
-  it('makes one round-closing tool call mandatory', () => {
+  it('makes one Gantt write call close a focused round', () => {
     expect(PROTOCOL_SECTION).toContain('## 甘特图任务协议')
-    expect(PROTOCOL_SECTION).toContain('内容专用主会话')
-    expect(PROTOCOL_SECTION).toContain('每一轮都必须以下面四个工具调用之一收尾')
-    expect(PROTOCOL_SECTION).toContain('只回复文字、不以这四个工具之一收尾是不允许的')
+    expect(PROTOCOL_SECTION).toContain('gantt_context')
+    expect(PROTOCOL_SECTION).toContain('必须以一次甘特写工具调用落账')
+    expect(PROTOCOL_SECTION).toContain('不能只回文字结束')
     for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task']) {
       expect(PROTOCOL_SECTION).toContain(tool)
     }
   })
 
-  it('records provenance automatically and keeps the completion guidance', () => {
-    expect(PROTOCOL_SECTION).toContain('不要把这些值写进标题、描述或完成标准')
-    expect(PROTOCOL_SECTION).toContain('status 设为 `done`')
-    expect(PROTOCOL_SECTION).toContain('gantt_decompose` 拆成可独立验证的子任务')
+  it('keeps the closing status mapping', () => {
+    expect(PROTOCOL_SECTION).toContain('设 `done`')
+    expect(PROTOCOL_SECTION).toContain('更新 `progress` 后用 `gantt_decompose` 拆剩余')
     expect(PROTOCOL_SECTION).toContain('`blocked`')
     expect(PROTOCOL_SECTION).toContain('blockedReason')
     expect(PROTOCOL_SECTION).toContain('`waiting`')
+  })
+
+  it('stays small and leaves context/tool details to their own surfaces', () => {
+    expect([...PROTOCOL_SECTION].length).toBeLessThan(420)
+    expect(PROTOCOL_SECTION).not.toContain('右侧甘特 tab')
+    expect(PROTOCOL_SECTION).not.toContain('内容专用主会话')
+    expect(PROTOCOL_SECTION).not.toContain('自动带上本会话 id')
   })
 })
 
