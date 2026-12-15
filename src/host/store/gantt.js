@@ -7,15 +7,17 @@ import { GanttError } from '../errors.js'
 import { LINK_TYPES, TASK_KINDS, addDays, buildTree, computeBrief, deriveSummaryStatus, flattenTree, materializeTracker, matchesTagFilter, normalizeTagMode, parseLinks, parseLinksJson, slotForStart, summarize, todayIso } from '../tree.js'
 import { collectReadyTasks } from '../tree/ready.js'
 import { renderTaskContext } from '../tree/task-context.js'
-import { AGENT_SELECT, INSERT_AGENT, UPDATE_AGENT, agentNameMap, mergeAgentFields, normalizeAgentFields, normalizeAgentFilter, normalizeAgentName } from './agents.js'
+import { agentNameMap, registerAgent as registerAgentRow, listAgents as listAgentRows, getAgent as getAgentRow, requireAgent as requireAgentRow } from './agents.js'
 import { buildDailyReport, computeDailyBrief, dailyBrief, persistDailyBrief, previousDailyBriefs, readDailyBrief } from './brief.js'
 import { contextDocument } from './context.js'
+import { recordBuildProvenance, recordTreeSnapshot } from './changes.js'
 import { healthReport as buildHealthReport, recordUsage as insertUsage } from './health.js'
 import { SCHEMA_VERSION, migrateDatabase, openDatabase, resolveDatabasePath } from './db.js'
 import { treeOverview } from './overview.js'
 import { PLAN_SLOTS, clockValue, getPlanBlock, normalizePlanDraft, readDayPlan, replacePlan, setBlockStatus, upsertPlanBlocks, writeTaskBlock } from './plan.js'
 import { startScheduler } from './scheduler.js'
 import { searchTasks } from './search.js'
+import { healthTimeline as buildHealthTimeline } from './timeline.js'
 import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MATERIALIZED, UPDATE_TASK, EVENT_ACTIONS, EVENT_SELECT, INSERT_EVENT, assertDate, assertRange, defaultProgress, normalizeAgentRef, normalizeDescription, normalizeExtras, normalizeKind, normalizeLimit, normalizeParent, normalizeProgress, normalizeRef, normalizeReport, normalizeStatus, normalizeTags, normalizeTitle, oneOf, parseTagsJson, resolveBlockedReason, statusFromProgress, textField, textValue } from './tasks.js'
 
 /** @typedef {import('./agents.js').AgentFilter} AgentFilter */
@@ -760,6 +762,25 @@ export class GanttStore {
   healthReport(options = {}) {
     return buildHealthReport(this, options)
   }
+  /** Record the running build's version and checkout commits into the change
+   * ledger, best-effort; a failed read never blocks the boot.
+   * @param {{ version?: string, commits?: import('./changes.js').CommitProvenance[], now?: Date }} [options]
+   * @returns {{ version: string | null, commits: number }} */
+  recordBuildProvenance(options = {}) {
+    return recordBuildProvenance(this, options)
+  }
+  /** Refresh today's tree-quality snapshot row (one row per task day).
+   * @param {{ now?: Date }} [options]
+   * @returns {{ day: string, tree: any }} */
+  recordTreeSnapshot(options = {}) {
+    return recordTreeSnapshot(this, options)
+  }
+  /** Read the health metric timeline for a recent window.
+   * @param {{ days?: number, now?: Date }} [options]
+   * @returns {any} */
+  healthTimeline(options = {}) {
+    return buildHealthTimeline(this, options)
+  }
 
   /** Recent trajectory events, newest first, filtered by task and/or conversation.
    * An unknown task id is a 404; an unknown conversation is an empty list.
@@ -786,81 +807,26 @@ export class GanttStore {
     return /** @type {TaskEvent[]} */ (this.db.prepare(`${EVENT_SELECT}${where} ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(...params, limit))
   }
 
-  /** Register or update an external operator. An existing id updates that row;
-   * otherwise the name is the upsert key, so re-registering the same tool is
-   * idempotent. Fields the call omits keep their stored values, so a minimal
-   * identity re-register never wipes the dispatch contract; providing a field,
-   * empty string included, overwrites it.
+  /** Register or update an external operator; the name is the upsert key.
    * @param {AgentInput} [input]
    * @returns {AgentRow} */
   registerAgent(input = {}) {
-    const id = typeof input.id === 'string' ? input.id.trim() : ''
-    const name = normalizeAgentName(input)
-    const now = new Date().toISOString()
-    const existing = id === '' ? null : this.getAgent(id)
-    if (existing !== null) {
-      const fields = mergeAgentFields(existing, input)
-      const owner = /** @type {AgentRow | null} */ (this.db.prepare(`${AGENT_SELECT} WHERE name = ?`).get(fields.name) ?? null)
-      if (owner !== null && owner.id !== existing.id) throw new GanttError(`agent name ${fields.name} already exists`, 409)
-      this.db.prepare(UPDATE_AGENT).run(
-        fields.name, fields.type, fields.role, fields.description, fields.details,
-        fields.endpoint, now, existing.id,
-      )
-      return /** @type {AgentRow} */ (this.getAgent(existing.id))
-    }
-    const byName = /** @type {AgentRow | null} */ (this.db.prepare(`${AGENT_SELECT} WHERE name = ?`).get(name) ?? null)
-    if (byName !== null) {
-      const fields = mergeAgentFields(byName, input)
-      this.db.prepare(UPDATE_AGENT).run(
-        fields.name, fields.type, fields.role, fields.description, fields.details,
-        fields.endpoint, now, byName.id,
-      )
-      return /** @type {AgentRow} */ (this.getAgent(byName.id))
-    }
-    const fields = normalizeAgentFields(input)
-    const created = randomUUID()
-    this.db.prepare(INSERT_AGENT).run(
-      created, fields.name, fields.type, fields.role, fields.description, fields.details,
-      fields.endpoint, now, now,
-    )
-    return /** @type {AgentRow} */ (this.getAgent(created))
+    return registerAgentRow(this, input)
   }
 
   /** @param {AgentFilter} [filter] @returns {AgentRow[]} */
   listAgents(filter = {}) {
-    const query = normalizeAgentFilter(filter)
-    /** @type {string[]} */
-    const clauses = []
-    /** @type {import('node:sqlite').SQLInputValue[]} */
-    const params = []
-    if (query.type !== '') {
-      clauses.push('type = ?')
-      params.push(query.type)
-    }
-    if (query.role !== '') {
-      clauses.push('role = ?')
-      params.push(query.role)
-    }
-    if (query.q !== '') {
-      clauses.push('(name LIKE ? OR role LIKE ? OR description LIKE ? OR details LIKE ?)')
-      const pattern = `%${query.q}%`
-      params.push(pattern, pattern, pattern, pattern)
-    }
-    const where = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`
-    return /** @type {AgentRow[]} */ (this.db.prepare(`${AGENT_SELECT}${where} ORDER BY name, id LIMIT ?`).all(...params, query.limit))
+    return listAgentRows(this, filter)
   }
 
   /** @param {unknown} id @returns {AgentRow | null} */
   getAgent(id) {
-    if (typeof id !== 'string' || id.trim() === '') return null
-    return /** @type {AgentRow | null} */ (this.db.prepare(`${AGENT_SELECT} WHERE id = ?`).get(id.trim()) ?? null)
+    return getAgentRow(this, id)
   }
 
   /** @param {unknown} id @returns {AgentRow} */
   requireAgent(id) {
-    const agent = this.getAgent(id)
-    if (agent === null) throw new GanttError(`agent ${typeof id === 'string' ? id : String(id)} was not found`, 404)
-    return agent
+    return requireAgentRow(this, id)
   }
 
   /** Write back one agent's completion report. The operator is recorded only

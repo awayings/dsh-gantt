@@ -7,7 +7,7 @@ import { agentsRoute, readyRoute, registerAgentRoute, reportCompletionRoute, tas
 import { briefComputeRoute, briefRoute } from './brief.js'
 import { registerRouteGroup } from './http.js'
 import { focusRoute, setFocusRoute, trajectoryRoute } from './focus.js'
-import { healthRoute } from './health.js'
+import { healthRoute, timelineRoute } from './health.js'
 import { contextRoute, metaRoute, seedRoute } from './meta.js'
 import { dayRoute, planImportRoute, planStatusRoute } from './plan.js'
 import { createTaskRoute, decomposeRoute, deleteTaskRoute, scheduleTaskRoute, splitTaskRoute, statusRoute, treeRoute, updateTaskRoute } from './tasks.js'
@@ -48,6 +48,7 @@ const ROUTES = [
   briefRoute,
   briefComputeRoute,
   healthRoute,
+  timelineRoute,
 ]
 
 /** The endpoint catalog served by `GET /meta`. @type {GanttEndpoint[]} */

@@ -61,8 +61,9 @@ Base URL: the origin printed by your own `dsh web` launch, for example
 | `GET` | `/api/gantt/brief` | `?date=YYYY-MM-DD` | `200 { ok, today, date, brief, cached }` |
 | `POST` | `/api/gantt/brief/compute` | `{ date? }` | `200 { ok, today, date, brief, cached: false }` |
 | `GET` | `/api/gantt/health` | `?days=1..365` (default 30) | `200 { ok, generatedAt, days, since, tree, classification, context, tools, sessions, alerts }` |
+| `GET` | `/api/gantt/health/timeline` | `?days=1..365` (default 90) | `200 { ok, generatedAt, days, since, series, changes }` |
 
-Twenty-eight endpoints are registered on twenty-seven exact paths (GET and POST
+Twenty-nine endpoints are registered on twenty-eight exact paths (GET and POST
 share `/api/gantt/agents`; the connection service rejects duplicate paths).
 Routes that read a body require a JSON object; any other JSON value is rejected
 with `400`. `GET` routes and `seed` do
@@ -871,6 +872,26 @@ added to sessions and alerts through the best-effort resolver. `days` defaults t
 between 1 and 365`. Metric definitions and alert thresholds are in
 [health-monitor.md](health-monitor.md).
 
+## Metric timeline
+
+```sh
+curl -s 'http://127.0.0.1:3080/api/gantt/health/timeline?days=90'
+```
+
+`200` returns `{ ok, generatedAt, days, since, series, changes }`. `series`
+carries the continuous day axis (`days`, task-day zone) and one aligned array
+per metric: `sessions`, `attempts`, `uniqueRate`, `multiRate`, `resolves`,
+`corrections`, `calls`, `focus`, `drilldown`, `errors` from the usage ledger,
+and `treeTotal` / `doneWhenCoverage` from the daily snapshots (`null` on days
+without a snapshot or a rate denominator). `changes` lists the window's change
+markers newest first: plugin `version` rows and workspace `commit` rows from
+the `change_events` ledger (with the parsed task point number and the live task
+id/title when it still resolves), and `task_done` completions read live from
+`task_events` (with the completing session id, its resolved title, and the
+report detail). Every marker carries its task-day `day`; `days` defaults to 90
+and accepts integers 1–365 with the same `400` as the health report. Semantics
+and limits are in [health-monitor.md](health-monitor.md).
+
 ## Read metadata
 
 ```sh
@@ -884,7 +905,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
   "statuses": ["todo", "in_progress", "waiting", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 14,
+  "schemaVersion": 15,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [
@@ -894,7 +915,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
 ```
 
 `dbPath` is the resolved absolute path (`:memory:` for an in-memory store);
-`endpoints` is the host's own twenty-nine-entry route catalog (abbreviated above);
+`endpoints` is the host's own thirty-entry route catalog (abbreviated above);
 `taskCount` counts every row of the unified tree.
 
 ## Create a task

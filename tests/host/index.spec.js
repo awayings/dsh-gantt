@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { apply } from '../../src/host/index.js'
 import { ROUTES, createContext, invoke } from '../helpers/host.js'
 
@@ -30,6 +31,19 @@ function fakeTools() {
 }
 
 describe('plugin entry', () => {
+  it('records the running build and the daily snapshot at boot', async () => {
+    const { routes, disposers } = boot({})
+    const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+    const result = await invoke(routes, ROUTES.timeline)
+    // The boot stamped the manifest version and refreshed today's snapshot.
+    expect(result.payload.changes.some(
+      change => change.kind === 'version' && change.ref === manifest.version,
+    )).toBe(true)
+    expect(result.payload.series.metrics.treeTotal.at(-1)).toBe(0)
+    expect(result.payload.series.metrics.doneWhenCoverage.at(-1)).toBe(null)
+    for (const dispose of disposers) dispose()
+  })
+
   it('resolves trajectory titles through the host service getter', async () => {
     const tools = fakeTools()
     const query = {

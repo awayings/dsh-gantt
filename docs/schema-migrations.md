@@ -2,7 +2,7 @@
 
 The SQLite schema ships with the plugin and upgrades in place when the host
 opens the database. `PRAGMA user_version` is the database's version;
-`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (14).
+`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (15).
 A database newer than the build is refused, so the plugin and `gantt-mcp` must
 ship from the same release (the release-tarball contract in
 [deployment.md](deployment.md)).
@@ -27,6 +27,8 @@ and its limits are in [compatibility.md](compatibility.md).
 | Long-run knowledge | `knowledge_entries` | The `gantt-long-run` preset's knowledge pair |
 | Dispatch notices | `dispatch_notices` | The preset's delegation drainer (`notify.js`) |
 | Usage telemetry | `usage_events` | Health page (`/api/gantt/health`), health report aggregation |
+| Change ledger | `change_events` | Timeline page (`/api/gantt/health/timeline`), boot provenance (`store/changes.js`) |
+| Tree-quality snapshots | `metric_snapshots` | Timeline page tree series, 08:00 scheduler and boot refresh |
 
 `tracks`/`nodes` are import snapshots, not a second tree. The daily brief is a
 derived snapshot, not a second task tree. Schema version 3 unified the two
@@ -40,7 +42,7 @@ that rule.
    present, or run `sqlite3 tasks.db 'PRAGMA wal_checkpoint(TRUNCATE)'` first).
 2. Start the new build / restart `dsh web`. No separate migration command
    exists; opening the store performs it.
-3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `14` and `taskCount`
+3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `15` and `taskCount`
    is unchanged on an additive upgrade. `GET /api/gantt/tree` still has the same
    tree and now carries `dailyBrief`; `GET /api/gantt/brief` computes and caches
    today's report; `GET /api/gantt/trajectory` returns an empty `events` array
@@ -53,7 +55,7 @@ that rule.
 
 ## Version history
 
-Schema version 14 adds the append-only `usage_events` table behind the health monitor (`kind`, `tool`, `session_id`, `turn`, `task_id`, `result`, `meta`, `created_at`, plus session/kind indexes). It has no foreign key to `tasks`, so aggregates survive task deletion; the unconditional `CREATE_SCHEMA` pass creates it at open and the migration only bumps `PRAGMA user_version` to 14, touching no existing row. Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
+Schema version 15 adds the append-only `change_events` table (which build went live when, and which checkout commits it carried: `kind` checking `version`/`commit`, a unique `(kind, ref)` index that makes re-recording the same build a no-op, `subject`, `at`, JSON `meta` carrying the parsed task point number) and the `metric_snapshots` table (one tree-quality row per task day, upserted by the 08:00 scheduler and every boot). Both are created by the unconditional `CREATE_SCHEMA` pass and the migration only bumps `PRAGMA user_version` to 15, touching no existing row; a completion marker instead reads `task_events` live, so a deleted task simply stops contributing markers. Schema version 14 adds the append-only `usage_events` table behind the health monitor (`kind`, `tool`, `session_id`, `turn`, `task_id`, `result`, `meta`, `created_at`, plus session/kind indexes). It has no foreign key to `tasks`, so aggregates survive task deletion; the unconditional `CREATE_SCHEMA` pass creates it at open and the migration only bumps `PRAGMA user_version` to 14, touching no existing row. Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
 numbers derive from; schema version 11 adds the `dispatch_notices` ledger behind the remote
 completion notice; schema version 10 adds the `knowledge_entries` table behind
 the gantt-long-run preset's knowledge pair; schema version 9 adds the task
@@ -66,6 +68,8 @@ trajectory; version 4 had added the persisted daily brief report; version 3 had
 already unified the plugin's two previous datasets into one working tree.
 
 **v13 → v14 upgrade:** additive only: `usage_events` is created if absent by the base schema pass; no existing table or row is touched, so a v13 database opens unchanged and `schemaVersion` becomes `14`. The first tool call after the upgrade writes the first telemetry row.
+
+**v14 → v15 upgrade:** additive only: `change_events` and `metric_snapshots` are created if absent by the base schema pass; no existing table or row is touched, so a v14 database opens unchanged and `schemaVersion` becomes `15`. The boot after the upgrade records the running version and (on a checkout deployment) its commits as the first ledger rows, and the first snapshot refresh writes today's tree row.
 
 **v12 → v13 upgrade:** SQLite cannot widen a CHECK constraint in place, so the migration rebuilds both `tasks` (with the `waiting` status and the new `blocked_reason TEXT NOT NULL DEFAULT ''` column) and `dispatch_notices` (status vocabulary `''`/`todo`/`in_progress`/`waiting`/`blocked`/`done`/`cancelled`), copying every column and row and recreating the `(parent_id, sort_order, created_at)` and `(kind, ref)` indexes plus the pending-notice index. Ids are preserved, so the `focus`, `task_events`, `work_sessions`, `knowledge_entries`, and `dispatch_notices` references keep resolving; foreign keys are disabled only for the rebuild, and `PRAGMA foreign_key_check` is empty afterwards. Existing rows read `blocked_reason = ''`: a legacy blocked row is grandfathered (it is still editable, and the next write that makes a task blocked must carry a reason). Because a v2/v6 database passes through the older v7 rebuild first, that rebuild also copies `blocked_reason`, so the v13 copy always finds the column. No status backfill runs.
 

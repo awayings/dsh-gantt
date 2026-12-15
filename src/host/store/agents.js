@@ -2,6 +2,7 @@
 // agent is an external operator: a human or an AI coding tool that registers
 // itself, reads task context, and reports completion back.
 
+import { randomUUID } from 'node:crypto'
 import { GanttError } from '../errors.js'
 
 /** Allowed `agents.type` values. @type {Array<'human' | 'ai-agent'>} */
@@ -160,4 +161,99 @@ function optionalText(value, field) {
  */
 export function agentNameMap(agents) {
   return new Map(agents.map(agent => [agent.id, agent.name]))
+}
+
+/** @typedef {import('./gantt.js').GanttStore} GanttStore */
+
+/**
+ * Register or update one operator against the store. An existing id updates
+ * that row; otherwise the name is the upsert key, so re-registering the same
+ * tool is idempotent. Fields the call omits keep their stored values.
+ * @param {GanttStore} store
+ * @param {AgentInput} [input]
+ * @returns {AgentRow}
+ */
+export function registerAgent(store, input = {}) {
+  const id = typeof input.id === 'string' ? input.id.trim() : ''
+  const name = normalizeAgentName(input)
+  const now = new Date().toISOString()
+  const existing = id === '' ? null : getAgent(store, id)
+  if (existing !== null) {
+    const fields = mergeAgentFields(existing, input)
+    const owner = /** @type {AgentRow | null} */ (store.db.prepare(`${AGENT_SELECT} WHERE name = ?`).get(fields.name) ?? null)
+    if (owner !== null && owner.id !== existing.id) throw new GanttError(`agent name ${fields.name} already exists`, 409)
+    store.db.prepare(UPDATE_AGENT).run(
+      fields.name, fields.type, fields.role, fields.description, fields.details,
+      fields.endpoint, now, existing.id,
+    )
+    return /** @type {AgentRow} */ (getAgent(store, existing.id))
+  }
+  const byName = /** @type {AgentRow | null} */ (store.db.prepare(`${AGENT_SELECT} WHERE name = ?`).get(name) ?? null)
+  if (byName !== null) {
+    const fields = mergeAgentFields(byName, input)
+    store.db.prepare(UPDATE_AGENT).run(
+      fields.name, fields.type, fields.role, fields.description, fields.details,
+      fields.endpoint, now, byName.id,
+    )
+    return /** @type {AgentRow} */ (getAgent(store, byName.id))
+  }
+  const fields = normalizeAgentFields(input)
+  const created = randomUUID()
+  store.db.prepare(INSERT_AGENT).run(
+    created, fields.name, fields.type, fields.role, fields.description, fields.details,
+    fields.endpoint, now, now,
+  )
+  return /** @type {AgentRow} */ (getAgent(store, created))
+}
+
+/**
+ * The registered operators matching one filter, ordered by name.
+ * @param {GanttStore} store
+ * @param {AgentFilter} [filter]
+ * @returns {AgentRow[]}
+ */
+export function listAgents(store, filter = {}) {
+  const query = normalizeAgentFilter(filter)
+  /** @type {string[]} */
+  const clauses = []
+  /** @type {import('node:sqlite').SQLInputValue[]} */
+  const params = []
+  if (query.type !== '') {
+    clauses.push('type = ?')
+    params.push(query.type)
+  }
+  if (query.role !== '') {
+    clauses.push('role = ?')
+    params.push(query.role)
+  }
+  if (query.q !== '') {
+    clauses.push('(name LIKE ? OR role LIKE ? OR description LIKE ? OR details LIKE ?)')
+    const pattern = `%${query.q}%`
+    params.push(pattern, pattern, pattern, pattern)
+  }
+  const where = clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`
+  return /** @type {AgentRow[]} */ (store.db.prepare(`${AGENT_SELECT}${where} ORDER BY name, id LIMIT ?`).all(...params, query.limit))
+}
+
+/**
+ * One stored agent by id, or null.
+ * @param {GanttStore} store
+ * @param {unknown} id
+ * @returns {AgentRow | null}
+ */
+export function getAgent(store, id) {
+  if (typeof id !== 'string' || id.trim() === '') return null
+  return /** @type {AgentRow | null} */ (store.db.prepare(`${AGENT_SELECT} WHERE id = ?`).get(id.trim()) ?? null)
+}
+
+/**
+ * One stored agent by id; an unknown id is a 404.
+ * @param {GanttStore} store
+ * @param {unknown} id
+ * @returns {AgentRow}
+ */
+export function requireAgent(store, id) {
+  const agent = getAgent(store, id)
+  if (agent === null) throw new GanttError(`agent ${typeof id === 'string' ? id : String(id)} was not found`, 404)
+  return agent
 }

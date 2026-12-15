@@ -35,8 +35,8 @@ describe('plugin registration', () => {
 
     const page = app.page()
     expect(page.def).toEqual({ name: 'main', key: 'gantt' })
-    // Two sidebar rows, two keyed pages, and the composer quick-action row.
-    expect(app.registrations.size).toBe(7)
+    // Four sidebar rows, four keyed pages, and the composer quick-action row.
+    expect(app.registrations.size).toBe(9)
     const dock = app.registrations.get('conversation.input.dock:gantt-composer-actions').def
     expect(dock).toMatchObject({ name: 'conversation.input.dock', id: 'gantt-composer-actions', order: 15 })
     // The harness queue dock sorts at 20 and ends with a negative bottom margin

@@ -1,0 +1,330 @@
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { recordBuildProvenance } from '../../src/host/store/changes.js'
+import { healthTimeline } from '../../src/host/store/timeline.js'
+import { GanttStore } from '../../src/host/store.js'
+import { makeTempDir, removeTempDir } from '../helpers/gantt.js'
+
+// The day bucketing is the task-day zone; pin it so the fixtures below land
+// on the days they name regardless of the host's own zone.
+const savedZone = process.env.DSH_GANTT_TZ
+
+let dir
+let store
+
+afterEach(() => {
+  if (savedZone === undefined) delete process.env.DSH_GANTT_TZ
+  else process.env.DSH_GANTT_TZ = savedZone
+  store?.close()
+  store = undefined
+  if (dir) removeTempDir(dir)
+  dir = undefined
+})
+
+/** The fixed "now" every read below resolves against. */
+const NOW = new Date('2026-12-15T12:00:00.000Z')
+
+/** A fresh UTC-day store. */
+function freshStore() {
+  process.env.DSH_GANTT_TZ = 'UTC'
+  dir = makeTempDir('dsh-gantt-timeline-')
+  store = new GanttStore(path.join(dir, 'tasks.db'))
+  return store
+}
+
+/** Record one usage event with a fixed time. */
+function usage(active, at, entry) {
+  return active.recordUsage({ ...entry, at, sessionId: entry.sessionId ?? 'sess-1', turn: 1 })
+}
+
+describe('health timeline series', () => {
+  it('buckets usage events per task day with the health report semantics', () => {
+    const active = freshStore()
+    // Day 12-14: one decisive write landing, one focus read.
+    usage(active, '2026-12-14T09:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'child',
+      meta: { purpose: 'write', decision: 'child', decisive: true },
+    })
+    usage(active, '2026-12-14T09:30:00.000Z', {
+      kind: 'context', tool: 'gantt_context', result: 'focus',
+    })
+    // Day 12-15: a refused landing, its second-pass write, a correction, and a
+    // read-only advice answer that must not count as an attempt.
+    usage(active, '2026-12-15T04:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'ambiguous',
+      meta: { purpose: 'write', decision: 'ambiguous', decisive: false },
+    })
+    usage(active, '2026-12-15T04:10:00.000Z', {
+      kind: 'resolve',
+      tool: 'gantt_create_task',
+      result: 'resolved',
+      meta: { purpose: 'create', attachId: 't-1', targetId: null },
+    })
+    usage(active, '2026-12-15T05:00:00.000Z', {
+      kind: 'correction', tool: 'gantt_update_task', result: 'moved', taskId: 't-9',
+    })
+    usage(active, '2026-12-15T06:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_suggest_landing',
+      result: 'line',
+      meta: { purpose: 'suggest', decision: 'line', decisive: false },
+    })
+    usage(active, '2026-12-15T07:00:00.000Z', {
+      kind: 'context', tool: 'gantt_context', result: 'drilldown',
+    })
+    usage(active, '2026-12-15T08:00:00.000Z', {
+      kind: 'context', tool: 'gantt_context', result: 'error',
+    })
+    // A second conversation active on 12-15.
+    usage(active, '2026-12-15T09:00:00.000Z', {
+      kind: 'context', tool: 'gantt_context', result: 'overview', sessionId: 'sess-2',
+    })
+
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    expect(report.series.days).toEqual(['2026-12-13', '2026-12-14', '2026-12-15'])
+    expect(report.days).toBe(3)
+    const { metrics } = report.series
+    expect(metrics.attempts).toEqual([0, 1, 1])
+    expect(metrics.unique).toBeUndefined()
+    expect(metrics.uniqueRate).toEqual([null, 1, 0])
+    expect(metrics.multiRate).toEqual([null, 0, 1])
+    expect(metrics.resolves).toEqual([0, 0, 1])
+    expect(metrics.corrections).toEqual([0, 0, 1])
+    expect(metrics.sessions).toEqual([0, 1, 2])
+    expect(metrics.calls).toEqual([0, 1, 3])
+    expect(metrics.focus).toEqual([0, 1, 0])
+    expect(metrics.drilldown).toEqual([0, 0, 1])
+    expect(metrics.errors).toEqual([0, 0, 1])
+    expect(metrics.treeTotal).toEqual([null, null, null])
+    expect(metrics.doneWhenCoverage).toEqual([null, null, null])
+    expect(report.since).toBe('2026-12-12T12:00:00.000Z')
+    expect(report.changes).toEqual([])
+  })
+
+  it('keeps near-duplicates and empty-tree answers outside both rates', () => {
+    const active = freshStore()
+    usage(active, '2026-12-15T04:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'reuse',
+      meta: { purpose: 'write', decision: 'reuse', decisive: false },
+    })
+    usage(active, '2026-12-15T05:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'empty',
+      meta: { purpose: 'write', decision: 'empty', decisive: false },
+    })
+    const { metrics } = healthTimeline(active, { days: 1, now: NOW }).series
+    expect(metrics.attempts).toEqual([2])
+    expect(metrics.uniqueRate).toEqual([0])
+    expect(metrics.multiRate).toEqual([0])
+  })
+
+  it('drops events outside the window and unparseable rows defensively', () => {
+    const active = freshStore()
+    usage(active, '2026-11-01T00:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'child',
+      meta: { purpose: 'write', decision: 'child', decisive: true },
+    })
+    const report = healthTimeline(active, { days: 30, now: NOW })
+    expect(report.series.metrics.attempts.every(value => value === 0)).toBe(true)
+    const damaged = active.db.prepare(
+      `INSERT INTO usage_events (id, kind, tool, session_id, turn, task_id, result, meta, created_at)
+       VALUES ('broken', 'context', 'gantt_context', 's', 1, '', 'focus', '{}', 'not-a-date')`,
+    )
+    expect(damaged.run().changes).toBe(1)
+    const retry = healthTimeline(active, { days: 30, now: NOW })
+    expect(retry.series.metrics.calls.every(value => value === 0)).toBe(true)
+  })
+
+  it('drops the leading partial day the UTC window can open on', () => {
+    const active = freshStore()
+    // The window opens at 2026-11-15T12:00Z; an event that evening belongs to
+    // 2026-11-15, one day before the 30-day axis starts at 2026-11-16.
+    usage(active, '2026-11-15T20:00:00.000Z', {
+      kind: 'classify',
+      tool: 'gantt_create_task',
+      result: 'child',
+      meta: { purpose: 'write', decision: 'child', decisive: true },
+    })
+    const report = healthTimeline(active, { days: 30, now: NOW })
+    expect(report.series.metrics.attempts.every(value => value === 0)).toBe(true)
+    expect(report.series.metrics.sessions.every(value => value === 0)).toBe(true)
+  })
+
+  it('ignores unknown event kinds and blank sessions', () => {
+    const active = freshStore()
+    active.recordUsage({ kind: 'bogus', tool: '', sessionId: '', turn: 1, result: '', meta: {}, at: '2026-12-15T04:00:00.000Z' })
+    const report = healthTimeline(active, { days: 1, now: NOW })
+    expect(report.series.metrics.sessions).toEqual([0])
+    expect(report.series.metrics.calls).toEqual([0])
+    expect(report.series.metrics.attempts).toEqual([0])
+  })
+
+  it('breaks marker ordering ties by id', () => {
+    const active = freshStore()
+    recordBuildProvenance(active, {
+      version: '2.0.0',
+      commits: [
+        { hash: 'b'.repeat(40), at: '2026-12-14T09:00:00.000Z', subject: 'second by id' },
+        { hash: 'a'.repeat(40), at: '2026-12-14T09:00:00.000Z', subject: 'first by id' },
+      ],
+      now: new Date('2026-12-14T09:00:00.000Z'),
+    })
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    expect(report.changes.map(change => change.subject)).toEqual(['2.0.0', 'first by id', 'second by id'])
+  })
+
+  it('reads the tree-quality series from the daily snapshots', () => {
+    const active = freshStore()
+    active.create({ title: 'Root', doneWhen: 'exists' })
+    const first = active.recordTreeSnapshot({ now: new Date('2026-12-14T10:00:00.000Z') })
+    expect(first.day).toBe('2026-12-14')
+    active.create({ title: 'Second' })
+    active.recordTreeSnapshot({ now: new Date('2026-12-15T10:00:00.000Z') })
+    const { metrics } = healthTimeline(active, { days: 3, now: NOW }).series
+    expect(metrics.treeTotal).toEqual([null, 1, 2])
+    expect(metrics.doneWhenCoverage).toEqual([null, 1, 0.5])
+  })
+
+  it('returns an empty but complete timeline for a fresh database', () => {
+    const active = freshStore()
+    const report = healthTimeline(active, { now: NOW })
+    expect(report.days).toBe(90)
+    expect(report.series.days).toHaveLength(90)
+    expect(report.series.days[0]).toBe('2026-09-17')
+    expect(report.series.days.at(-1)).toBe('2026-12-15')
+    for (const values of Object.values(report.series.metrics)) {
+      expect(values.every(value => value === null || value === 0)).toBe(true)
+    }
+    expect(report.changes).toEqual([])
+  })
+
+  it('defaults the window to 90 days and accepts an explicit one', () => {
+    const active = freshStore()
+    expect(healthTimeline(active, { now: NOW }).days).toBe(90)
+    expect(healthTimeline(active, { days: /** @type {any} */ ('x'), now: NOW }).days).toBe(90)
+    expect(healthTimeline(active, { days: 5, now: NOW }).series.days).toHaveLength(5)
+  })
+})
+
+describe('health timeline change markers', () => {
+  it('lists versions, commits with task links, and task completions', () => {
+    const active = freshStore()
+    const root = active.create({ title: 'Plugin line' })
+    const child = active.create({ title: 'Health timeline', parentId: root.id, doneWhen: 'shipped' })
+    // The child's tree number is "1.1" (first root, first child).
+    recordBuildProvenance(active, {
+      version: '2.0.0',
+      commits: [
+        { hash: 'a'.repeat(40), at: '2026-12-14T10:00:00.000Z', subject: 'feat(health): timeline (1.1)' },
+        { hash: 'b'.repeat(40), at: '2026-12-15T09:00:00.000Z', subject: 'chore: unnumbered' },
+        { hash: 'c'.repeat(40), at: '2026-11-01T09:00:00.000Z', subject: 'old: outside the window' },
+      ],
+      now: new Date('2026-12-15T10:00:00.000Z'),
+    })
+    // Insert the completion with a fixed timestamp (recordEvent always stamps
+    // the real clock, which would make the ordering below time-dependent).
+    active.db.prepare(
+      `INSERT INTO task_events (id, task_id, session_id, turn, action, detail, created_at)
+       VALUES ('event-done', ?, 'sess-done', 2, 'complete', 'timeline landed', '2026-12-15T11:00:00.000Z')`,
+    ).run(child.id)
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    const kinds = report.changes.map(change => change.kind)
+    expect(kinds).toEqual(['task_done', 'version', 'commit', 'commit'])
+    const [done, version, plain, numbered] = report.changes
+    expect(done).toMatchObject({
+      kind: 'task_done',
+      day: '2026-12-15',
+      subject: 'Health timeline',
+      taskNumber: '1.1',
+      taskTitle: 'Health timeline',
+      sessionId: 'sess-done',
+      detail: 'timeline landed',
+    })
+    expect(done.taskId).toBe(child.id)
+    expect(version).toMatchObject({ kind: 'version', day: '2026-12-15', ref: '2.0.0' })
+    expect(plain).toMatchObject({ kind: 'commit', day: '2026-12-15', taskNumber: null })
+    expect(plain.taskId).toBeUndefined()
+    expect(numbered).toMatchObject({
+      kind: 'commit',
+      day: '2026-12-14',
+      subject: 'feat(health): timeline (1.1)',
+      taskNumber: '1.1',
+      taskTitle: 'Health timeline',
+    })
+    expect(numbered.taskId).toBe(child.id)
+    // Outside-window commit excluded; ledger rows stay in the database.
+    expect(report.changes.some(change => change.ref === 'c'.repeat(40))).toBe(false)
+  })
+
+  it('drops completion markers whose task was deleted', () => {
+    const active = freshStore()
+    const task = active.create({ title: 'Going away' })
+    active.recordEvent({ taskId: task.id, action: 'complete', sessionId: 'sess-x', detail: '' })
+    active.delete(task.id)
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    expect(report.changes).toEqual([])
+  })
+
+  it('skips change rows whose marker time cannot be parsed', () => {
+    const active = freshStore()
+    active.db.prepare(
+      `INSERT INTO change_events (id, kind, ref, subject, at, meta, created_at)
+       VALUES ('bad', 'version', 'x', '', 'not-a-date', '{}', 'not-a-date')`,
+    ).run()
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    expect(report.changes).toEqual([])
+  })
+
+  it('ignores damaged meta and tree columns without breaking', () => {
+    const active = freshStore()
+    active.db.prepare(
+      `INSERT INTO usage_events (id, kind, tool, session_id, turn, task_id, result, meta, created_at)
+       VALUES ('m1', 'classify', 'gantt_create_task', 's', 1, '', 'child', 'not-json', '2026-12-15T04:00:00.000Z')`,
+    ).run()
+    active.db.prepare(
+      `INSERT INTO usage_events (id, kind, tool, session_id, turn, task_id, result, meta, created_at)
+       VALUES ('m2', 'classify', 'gantt_create_task', 's', 1, '', 'child', '[1,2]', '2026-12-15T05:00:00.000Z')`,
+    ).run()
+    active.db.prepare(
+      `INSERT INTO usage_events (id, kind, tool, session_id, turn, task_id, result, meta, created_at)
+       VALUES ('m3', 'classify', 'gantt_create_task', 's', 1, '', 'child', '"text"', '2026-12-15T06:00:00.000Z')`,
+    ).run()
+    // A non-object meta reads as {}, so the row counts as a non-decisive write.
+    const first = healthTimeline(active, { days: 1, now: NOW })
+    expect(first.series.metrics.attempts).toEqual([3])
+    expect(first.series.metrics.multiRate).toEqual([1])
+    // A damaged snapshot column reads as {} and yields null series values.
+    active.db.prepare("INSERT INTO metric_snapshots (day, at, tree) VALUES ('2026-12-15', 'x', 'not-json')").run()
+    const second = healthTimeline(active, { days: 1, now: NOW })
+    expect(second.series.metrics.treeTotal).toEqual([null])
+    expect(second.series.metrics.doneWhenCoverage).toEqual([null])
+    // A damaged change meta reads as {} and keeps the row without a task link.
+    active.db.prepare(
+      `INSERT INTO change_events (id, kind, ref, subject, at, meta, created_at)
+       VALUES ('ok', 'commit', 'h', 'subject', '2026-12-15T07:00:00.000Z', 'not-json', '2026-12-15T07:00:00.000Z')`,
+    ).run()
+    const third = healthTimeline(active, { days: 1, now: NOW })
+    expect(third.changes).toHaveLength(1)
+    expect(third.changes[0].taskNumber).toBeNull()
+  })
+
+  it('drops completion rows whose timestamp cannot be parsed', () => {
+    const active = freshStore()
+    const task = active.create({ title: 'Broken marker' })
+    active.db.prepare(
+      `INSERT INTO task_events (id, task_id, session_id, turn, action, detail, created_at)
+       VALUES ('bad-complete', ?, 's', 1, 'complete', '', 'not-a-date')`,
+    ).run(task.id)
+    const report = healthTimeline(active, { days: 3, now: NOW })
+    expect(report.changes).toEqual([])
+  })
+})

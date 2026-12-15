@@ -557,9 +557,10 @@ function aggregateTools(sessions) {
 
 /**
  * Tree-quality facts from the tasks table: the data the classifier reads.
+ * The daily snapshot and the health report share this derivation.
  * @param {TaskRow[]} rows
  */
-function treeHealth(rows) {
+export function treeHealth(rows) {
   /** @type {TaskRow[]} */
   const rowList = rows
   const children = new Map()

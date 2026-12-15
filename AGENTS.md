@@ -6,11 +6,13 @@ by a local SQLite database and an authenticated JSON API.
 ## Shape
 
 - Host `src/host/`: `index.js` owns the store lifecycle, the 08:00 scheduler, and
-  route/tool/prompt registration; `routes/` holds twenty-nine route specs incl.
+  route/tool/prompt registration; `routes/` holds thirty route specs incl.
   `focus.js`/trajectory, `work.js`, and `agents.js` (plumbing in `http.js`);
   `store/` owns SQLite, briefs, `task_events`, the agent registry, the task ⇄
-  work-conversation mapping, the long-run knowledge table, and the
-  dispatch-notice ledger; `tracker/` parses the tracker markdown; `tree/` holds pure
+  work-conversation mapping, the long-run knowledge table, the
+  dispatch-notice ledger, the boot-stamped change ledger with the daily
+  tree-quality snapshots (`changes.js`), and the metric timeline read model
+  (`timeline.js`); `tracker/` parses the tracker markdown; `tree/` holds pure
   tree/brief/context/chain/overview helpers; `clock.js` resolves task-day dates; `daily/`
   builds the daily report; `tools.js` declares the seven assistant tools and records
   provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run
@@ -28,8 +30,8 @@ by a local SQLite database and an authenticated JSON API.
   `long-run.js` is that preset's plugin entry (declared in
   `cordis.patch.yml`); `mcp.js` is the external-agent JSON-RPC server behind
   `bin/gantt-mcp.js`. Four facades keep the public surface stable for tests.
-- Client `src/client/`: ESM modules (plugin entry, Gantt/Today pages, the
-  right-rail `panel` tab and `gantt-work` workbench tab, work-mode navigation,
+- Client `src/client/`: ESM modules (plugin entry, Gantt/Today/Trends pages,
+  the right-rail `panel` tab and `gantt-work` workbench tab, work-mode navigation,
   active-page restore across client reloads, page-state restore across visits
   (timeline view, highlight, work panel), dialogs, styles) bundled by
   `scripts/build-client.mjs` (rolldown) into gitignored `lib/client.js` — one
@@ -42,6 +44,9 @@ by a local SQLite database and an authenticated JSON API.
   a morning snapshot; `focus` stores one task per conversation; `work_sessions` maps a task to its
   content-dedicated main conversation; `task_events` is the append-only
   session/turn trajectory (`create`/`update`/`complete`/`decompose`/`track`);
+  `change_events` is the boot-stamped version/commit ledger and
+  `metric_snapshots` one tree-quality row per task day, both behind the
+  metric timeline page;
   `knowledge_entries` is the long-run preset's judgment store, task-linked and
   unlinked (never deleted) when its task goes. Details in
   `docs/personal-task-system.md`.

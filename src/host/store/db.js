@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 /** @typedef {import('../tree.js').SnapshotNode} SnapshotNode */
 /** @typedef {import('../tree.js').SnapshotTrack} SnapshotTrack */
 
-export const SCHEMA_VERSION = 14
+export const SCHEMA_VERSION = 15
 
 /** Columns added by schema v3, v4, v8, v9, and v13; the migration appends whichever is missing. @type {Record<string, string>} */
 const TASK_EXTRA_COLUMNS = { kind: "TEXT NOT NULL DEFAULT 'task'", ref: "TEXT NOT NULL DEFAULT ''", state: "TEXT NOT NULL DEFAULT ''", lane: "TEXT NOT NULL DEFAULT ''", dep: "TEXT NOT NULL DEFAULT ''", done_when: "TEXT NOT NULL DEFAULT ''", landing: "TEXT NOT NULL DEFAULT ''", estimate: "TEXT NOT NULL DEFAULT ''", category: "TEXT NOT NULL DEFAULT ''", inspiration: "TEXT NOT NULL DEFAULT ''", links: "TEXT NOT NULL DEFAULT '[]'", tags: "TEXT NOT NULL DEFAULT '[]'", source: "TEXT NOT NULL DEFAULT 'manual'", operator_id: "TEXT NOT NULL DEFAULT ''", completed_by_id: "TEXT NOT NULL DEFAULT ''", report: "TEXT NOT NULL DEFAULT ''", blocked_reason: "TEXT NOT NULL DEFAULT ''" }
@@ -76,6 +76,22 @@ const CREATE_SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS idx_usage_events_session ON usage_events(session_id, created_at);
   CREATE INDEX IF NOT EXISTS idx_usage_events_kind ON usage_events(kind, created_at);
+  CREATE TABLE IF NOT EXISTS change_events (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('version', 'commit')),
+    ref TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    at TEXT NOT NULL,
+    meta TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_change_events_ref ON change_events(kind, ref);
+  CREATE INDEX IF NOT EXISTS idx_change_events_at ON change_events(at);
+  CREATE TABLE IF NOT EXISTS metric_snapshots (
+    day TEXT PRIMARY KEY,
+    at TEXT NOT NULL,
+    tree TEXT NOT NULL DEFAULT '{}'
+  );
   CREATE TABLE IF NOT EXISTS work_sessions (
     task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
     session_id TEXT NOT NULL UNIQUE,

@@ -118,7 +118,48 @@ deliberately explicit and shown with the values that triggered them:
 - `GET /api/gantt/health` — JSON report (route description in
   [api.md](api.md)); response adds `sessionTitle` to each session and alert via
   the same best-effort title resolver as the trajectory.
+- `GET /api/gantt/health/timeline` — the metric timeline below (route
+  description in [api.md](api.md)); response adds `sessionTitle` to every
+  change marker that carries a session.
 - Client page `src/client/pages/health.js`, registered as sidebar `health` and
   main key `health`; dictionary keys are in both `en` and `zh`.
+- Client page `src/client/pages/trend.js`, registered as sidebar `trend`
+  (order 17, above health) and main key `trend`.
 - Editing `src/host/store/health.js` or `src/host/telemetry.js` is covered by
   the 100% host coverage gate; the client page by the client coverage gate.
+
+## Timeline and change ledger
+
+The **Trends** page (`/api/gantt/health/timeline`, sidebar id `trend`) is the
+longitudinal view of the same metrics: one value per task-day over a 30/90/180
+day window, with the change markers that explain the movements overlaid.
+
+**Series.** The usage metrics are derived at read time from `usage_events`
+bucketed by task day, with the same semantics as the report above (write
+classifications count as attempts; decisive answers are `uniqueRate`,
+non-decisive refusals `multiRate`; read-only advice is excluded; `sessions`
+counts distinct conversations active that day). `treeTotal` and
+`doneWhenCoverage` come from `metric_snapshots`: one row per task day,
+refreshed by the 08:00 scheduler and every boot, so past days are never
+rewritten and a host that was down all day simply has no row. Days without a
+rate denominator or snapshot read `null` and break the chart line instead of
+bridging the gap.
+
+**Change markers.** Every host boot appends to the `change_events` ledger
+(`src/host/store/changes.js`): one `version` row stamped with the boot
+instant the first time a package version goes live, and one `commit` row per
+checkout commit, stamped with the commit's author date and carrying the
+trailing gantt point number parsed from its subject (`feat(x): … (3.1.3.1.56)`).
+The unique `(kind, ref)` index makes restarts and reinstalls of the same
+build a no-op. Task completions are not a ledger row: they are read live from
+`task_events` `complete` rows with their session id and report detail, so a
+deleted task stops contributing markers (its `task_events` rows cascade away).
+The boot scan reads the plugin's own package directory, so a `link:` checkout
+deployment records commits while a tarball install records versions only —
+the commit markers need the git history beside the code.
+
+**Comparison.** Clicking a marker (or its ledger row) selects it; the row then
+shows the selected metric's mean over the seven days before the marker versus
+the marker day plus six after, with the movement highlighted. That is the
+read on "after this task/version went live, did the metric move" —
+observational, not causal.

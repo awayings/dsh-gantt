@@ -2,11 +2,12 @@ import { ComposerActions } from './composer-actions.js'
 import { NS } from './constants.js'
 import { h } from './dom.js'
 import { DICTS } from './i18n/index.js'
-import { HealthGlyph, SidebarIcon, TodayGlyph } from './icons.js'
+import { HealthGlyph, SidebarIcon, TodayGlyph, TrendGlyph } from './icons.js'
 import { GanttPage } from './pages/gantt.js'
 import { HealthPage } from './pages/health.js'
 import { GanttPanel } from './pages/panel.js'
 import { TodayPage } from './pages/today.js'
+import { TrendPage } from './pages/trend.js'
 import { GanttWorkbench } from './pages/workbench.js'
 import { installPanelCapture, restorePanel } from './panel-session.js'
 import { resumeHandedSession } from './session-window.js'
@@ -84,6 +85,18 @@ export const plugin = {
       name: 'main',
       key: 'health',
     }, () => h(HealthPage, { ctx })))
+    // Above the health row (18): the timeline is the longitudinal view of the
+    // same monitoring family.
+    ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+      name: 'sidebar.panellist',
+      id: 'trend',
+      order: 17,
+      label: () => t('nav.trend'),
+    }, TrendGlyph))
+    ctx.slots.inject('main', () => ctx.slots.register({
+      name: 'main',
+      key: 'trend',
+    }, () => h(TrendPage, { ctx })))
     // Quick actions above the main composer. The optional services are
     // resolved per click through `ctx.get`, so a host without the skill remote
     // or the trigger controller keeps the row and refuses the one action it

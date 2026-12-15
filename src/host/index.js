@@ -1,5 +1,5 @@
 // The gantt plugin's host entry: one SQLite store, its task-day 08:00 daily
-// recompute, the twenty-nine authenticated `/api/gantt/*` JSON routes, the
+// recompute, the thirty authenticated `/api/gantt/*` JSON routes, the
 // assistant tools a DSH conversation uses to read, track, and decompose tasks,
 // and the background context that puts the focused task chain into each
 // conversation.
@@ -33,6 +33,12 @@ export function apply(ctx) {
   const store = new GanttStore(resolveDatabasePath())
   ctx.effect(() => () => store.close(), 'gantt: close SQLite database')
   ctx.effect(() => store.startScheduler(), 'gantt: recompute the daily brief at 08:00')
+  // The boot records what just went live — the package version and the
+  // checkout commits it carries — plus today's tree-quality snapshot for the
+  // metric timeline. Both are best-effort telemetry: unreadable package or git
+  // metadata records nothing and never blocks the boot.
+  store.recordBuildProvenance()
+  store.recordTreeSnapshot()
   const titles = createSessionTitles(name => (typeof ctx.get === 'function' ? ctx.get(name) : undefined))
   registerRoutes(ctx, store, titles)
   // The prompt and tools services may mount after this plugin, so wait for them

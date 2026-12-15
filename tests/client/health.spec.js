@@ -233,7 +233,7 @@ describe('health page registration and dictionaries', () => {
     expect(sidebar.def).toMatchObject({ name: 'sidebar.panellist', id: 'health', order: 18 })
     expect(sidebar.def.label()).toBe('Health')
     expect(app.healthPage().def).toEqual({ name: 'main', key: 'health' })
-    expect(app.registrations.size).toBe(7)
+    expect(app.registrations.size).toBe(9)
     const zh = setupApp({ locale: 'zh' })
     expect(zh.healthSidebar().def.label()).toBe('健康检查')
   })

@@ -10,10 +10,11 @@ import { json } from './http.js'
 /**
  * Parse the optional `days` query parameter: 30 by default, 1–365 inclusive.
  * @param {string | null} raw
+ * @param {number} [fallback]
  * @returns {number}
  */
-function requestedDays(raw) {
-  if (raw === null || raw.trim() === '') return 30
+function requestedDays(raw, fallback = 30) {
+  if (raw === null || raw.trim() === '') return fallback
   const value = Number(raw.trim())
   if (!Number.isInteger(value) || value < 1 || value > 365) {
     throw new GanttError('days must be an integer between 1 and 365')
@@ -41,6 +42,29 @@ export const healthRoute = {
       ...report,
       sessions: report.sessions.map(withTitle),
       alerts: report.alerts.map(withTitle),
+    })
+  },
+}
+
+/** @type {RouteSpec} */
+export const timelineRoute = {
+  method: 'GET',
+  path: '/api/gantt/health/timeline',
+  description: 'Read the health metric timeline: per-day usage metrics and tree-quality snapshots with version, commit, and task-completion markers. Query: days? (1-365, default 90).',
+  fetch: async (request, { store, titles }) => {
+    const params = new URL(request.url, 'http://localhost').searchParams
+    const days = requestedDays(params.get('days'), 90)
+    const report = store.healthTimeline({ days })
+    const sessionIds = /** @type {string[]} */ ([...new Set(report.changes.map(
+      /** @param {{ sessionId?: string }} change */ change => change.sessionId ?? '',
+    ))].filter(id => id !== ''))
+    const resolved = await titles.resolve(sessionIds)
+    /** @param {{ sessionId?: string }} item */
+    const withTitle = item => ({ ...item, sessionTitle: item.sessionId ? resolved.get(item.sessionId) ?? '' : '' })
+    return json({
+      ok: true,
+      ...report,
+      changes: report.changes.map(withTitle),
     })
   },
 }

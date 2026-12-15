@@ -107,6 +107,12 @@ export function applyPlugin(plugin, options = {}) {
     healthPage() {
       return registrations.get('main:health')
     },
+    trendSidebar() {
+      return registrations.get('sidebar.panellist:trend')
+    },
+    trendPage() {
+      return registrations.get('main:trend')
+    },
     sidebarTabs() {
       return services.betterSidebar?.tabs ?? []
     },

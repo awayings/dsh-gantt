@@ -91,3 +91,22 @@ export function HealthGlyph({ size = 18, active = false }) {
   h('path', { d: 'M3 12.5h4l2.2-6 4 12 2.4-8 1.7 2h3.7' }),
   )
 }
+
+/** The metric-timeline sidebar glyph: a rising sparkline. */
+export function TrendGlyph({ size = 18, active = false }) {
+  return h('svg', {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: active ? 2 : 1.8,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true',
+    style: { display: 'block', opacity: active ? 1 : 0.85 },
+  },
+  h('path', { d: 'M3 16.5 8.5 11l3.2 3.2L21 5.5' }),
+  h('path', { d: 'M15.5 5.5H21v5.5' }),
+  )
+}

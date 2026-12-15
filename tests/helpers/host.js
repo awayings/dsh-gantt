@@ -132,4 +132,5 @@ export const ROUTES = {
   ready: '/api/gantt/ready',
   reportCompletion: '/api/gantt/task/report',
   health: '/api/gantt/health',
+  timeline: '/api/gantt/health/timeline',
 }
