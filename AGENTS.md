@@ -79,9 +79,9 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
   `.tmp/check.stamp` for 60 min; the push is refused unless the stamp matches
   the tree, so commit or stash first. `--full` forces a run.
 - Never `--no-verify`, never push a red or uncommitted tree, no history rewrites.
-- Coverage floors live in `vitest.config.ts` and ratchet up: 100% per file for
-  `src/host/**` and `src/shared/**`; 99/98/99/99 per file for `src/client/**`.
-  Weakening one needs a recorded decision in `docs/development.md`.
+- Coverage floors live in `vitest.config.ts`: 90% per file (statements, branches,
+  functions, lines) for `src/host/**`, `src/shared/**` and `src/client/**`.
+  Changing one needs a recorded decision in `docs/development.md`.
 - Landing classifier changes (anything under
   `src/host/tree/classify.js`, its thresholds, or the no-focus write flow in
   `tools.js`) must keep the landing suite fully green:

@@ -229,18 +229,19 @@ again in CI before a release is published.
 
 Coverage policy:
 
-- `src/host/**` and `src/shared/**`: **100%** statements, branches, functions,
-  lines, enforced per file. The four re-export facades count as `0/0`
-  statements in the report, so they print as `0%` rows while the threshold run
-  still passes.
-- `src/client/**`: ratcheted floor per file — 99% statements, 98% branches, 99%
-  functions, 99% lines. The measured values are printed by `pnpm run coverage`
-  and only ratchet up.
-- Never weaken a threshold without recording the decision here and in the
-  review that changes it.
+- `src/host/**`, `src/shared/**` and `src/client/**`: **90%** statements,
+  branches, functions, lines, enforced per file. The four re-export facades
+  count as `0/0` statements in the report, so they print as `0%` rows while the
+  threshold run still passes.
+- Changing a threshold requires recording the decision here and in the review
+  that changes it.
 
 Recorded decisions:
 
+- **2026-12-15 — all per-file floors lowered to 90%.** At the owner's request:
+  100% per file was judged too high for this codebase; 90% keeps a meaningful
+  regression guard without forcing tests for every defensive branch. Applies to
+  `src/host/**`, `src/shared/**` and `src/client/**` on all four axes.
 - **2026-11-15 — `tracker.js` added at 100%**, not below the host floor: the
   importer sits on the read path of the Today page, and a partial parse fails
   silently in the UI.

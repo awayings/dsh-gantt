@@ -364,7 +364,7 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 | `pnpm run e2e` | 重建客户端产物，对真实 HTTP + 真实 SQLite 跑行为测试 |
 | `pnpm run check` | 完整门禁（pre-push 钩子跑的）：static + coverage + e2e 并行，带缓存 stamp |
 
-覆盖率：`src/host/**` 与 `src/shared/**` 每文件 100%，`src/client/**` 每文件 99/98/99/99（阈值只升不降，放宽需在 `docs/development.md` 记决策）；四个 host 门面是纯 re-export，报告打印 `0/0`，阈值照过。提交只跑 static；`.husky/pre-push` 在推到 `main` 前跑完整门禁，绿树才放行（绿结果在 `.tmp/check.stamp` 缓存 60 分钟，stamp 不匹配待推树即拒推）。无 PR 流程；CI 只在 `v*` 发布 tag 上重跑同一门禁（`.github/workflows/release.yml`）。`pnpm run deploy` 把 checkout 链接进 DSH profile 并验证组合树（见[安装](#安装)）。
+覆盖率：`src/host/**`、`src/shared/**`、`src/client/**` 每文件四项指标均为 90%（改阈值需在 `docs/development.md` 记决策）；四个 host 门面是纯 re-export，报告打印 `0/0`，阈值照过。提交只跑 static；`.husky/pre-push` 在推到 `main` 前跑完整门禁，绿树才放行（绿结果在 `.tmp/check.stamp` 缓存 60 分钟，stamp 不匹配待推树即拒推）。无 PR 流程；CI 只在 `v*` 发布 tag 上重跑同一门禁（`.github/workflows/release.yml`）。`pnpm run deploy` 把 checkout 链接进 DSH profile 并验证组合树（见[安装](#安装)）。
 
 手工核查补充：
 

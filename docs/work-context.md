@@ -281,5 +281,5 @@ pnpm run test                            # host + client suites
 pnpm run e2e                             # rebuilds lib/client.js, then real HTTP/SQLite
 ```
 
-Coverage floors are per file: 100% for `src/host/**` and `src/shared/**`,
-99/98/99/99 for `src/client/**` (`vitest.config.ts`).
+Coverage floors are 90% per file (statements, branches, functions, lines) for
+`src/host/**`, `src/shared/**` and `src/client/**` (`vitest.config.ts`).

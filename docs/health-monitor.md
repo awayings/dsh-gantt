@@ -126,7 +126,7 @@ deliberately explicit and shown with the values that triggered them:
 - Client page `src/client/pages/trend.js`, registered as sidebar `trend`
   (order 17, above health) and main key `trend`.
 - Editing `src/host/store/health.js` or `src/host/telemetry.js` is covered by
-  the 100% host coverage gate; the client page by the client coverage gate.
+  the host coverage gate; the client page by the client coverage gate.
 
 ## Timeline and change ledger
 
