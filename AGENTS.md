@@ -12,7 +12,8 @@ by a local SQLite database and an authenticated JSON API.
   work-conversation mapping, the long-run knowledge table, the
   dispatch-notice ledger, the boot-stamped change ledger with the daily
   tree-quality snapshots (`changes.js`), and the metric timeline read model
-  (`timeline.js`); `tracker/` parses the tracker markdown; `tree/` holds pure
+  (`timeline.js`); `model-usage.js` incrementally folds tracked-model prompt
+  usage from session JSONL logs off the event loop; `tracker/` parses the tracker markdown; `tree/` holds pure
   tree/brief/context/chain/overview helpers; `clock.js` resolves task-day dates; `daily/`
   builds the daily report; `tools.js` declares the seven assistant tools and records
   provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run

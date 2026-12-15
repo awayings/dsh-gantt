@@ -776,7 +776,7 @@ export class GanttStore {
     return recordTreeSnapshot(this, options)
   }
   /** Read the health metric timeline for a recent window.
-   * @param {{ days?: number, now?: Date }} [options]
+   * @param {{ days?: number, now?: Date, modelUsage?: import('../model-usage.js').DailyModelUsage }} [options]
    * @returns {any} */
   healthTimeline(options = {}) {
     return buildHealthTimeline(this, options)

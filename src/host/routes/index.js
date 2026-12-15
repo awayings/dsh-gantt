@@ -59,11 +59,12 @@ export const ENDPOINTS = ROUTES.map(({ method, path, description }) => ({ method
  * @param {GanttContext} ctx
  * @param {GanttStore} store
  * @param {import('../session-titles.js').SessionTitles} [titles]
+ * @param {import('../model-usage.js').ModelUsageScanner} [modelUsage]
  * @returns {void}
  */
-export function registerRoutes(ctx, store, titles = createSessionTitles()) {
+export function registerRoutes(ctx, store, titles = createSessionTitles(), modelUsage) {
   /** @type {import('./http.js').RouteDeps} */
-  const deps = { store, endpoints: ENDPOINTS, get: name => ctx.get?.(name), titles }
+  const deps = { store, endpoints: ENDPOINTS, get: name => ctx.get?.(name), titles, modelUsage }
   /** @type {Map<string, RouteSpec[]>} */
   const byPath = new Map()
   for (const spec of ROUTES) {

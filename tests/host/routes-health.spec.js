@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ROUTES, bootPlugin, disposeAll, invoke } from '../helpers/host.js'
 import { healthRoute, timelineRoute } from '../../src/host/routes/health.js'
 import { GanttStore } from '../../src/host/store.js'
@@ -112,8 +112,11 @@ describe('GET /api/gantt/health/timeline', () => {
       expect(payload.days).toBe(90)
       expect(payload.series.days).toHaveLength(90)
       expect(payload.changes).toEqual([])
-      for (const key of ['sessions', 'attempts', 'uniqueRate', 'multiRate', 'resolves', 'corrections', 'calls', 'focus', 'drilldown', 'errors', 'treeTotal', 'doneWhenCoverage']) {
+      for (const key of ['sessions', 'attempts', 'uniqueRate', 'multiRate', 'resolves', 'corrections', 'calls', 'focus', 'drilldown', 'errors', 'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast']) {
         expect(payload.series.metrics[key]).toHaveLength(90)
+      }
+      for (const key of ['uniqueRate', 'multiRate', 'treeTotal', 'doneWhenCoverage', 'cacheHit.go-cheap', 'cacheHit.go-pro', 'cacheHit.fast']) {
+        expect(payload.series.metrics[key].every(value => value === null)).toBe(true)
       }
       const blank = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days='), /** @type {any} */ ({ store, titles: { resolve: async () => new Map() } }))
       expect((await blank.json()).days).toBe(90)
@@ -124,6 +127,27 @@ describe('GET /api/gantt/health/timeline', () => {
       for (const raw of ['0', '366', 'abc', '2.5']) {
         await expect(timelineRoute.fetch(new Request(`http://localhost/api/gantt/health/timeline?days=${raw}`), /** @type {any} */ ({ store, titles: { resolve: async () => new Map() } }))).rejects.toThrow('days must be an integer between 1 and 365')
       }
+    } finally {
+      store.close()
+    }
+  })
+
+  it('passes scanned model usage into the timeline read model', async () => {
+    const store = new GanttStore(':memory:')
+    try {
+      const daily = vi.fn(async () => ({
+        '2026-12-15': { fast: { input: 25, read: 75, write: 0 } },
+      }))
+      const response = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days=1'), /** @type {any} */ ({
+        store,
+        titles: { resolve: async () => new Map() },
+        modelUsage: { daily, start: () => () => {} },
+      }))
+      const payload = await response.json()
+      expect(daily).toHaveBeenCalledTimes(1)
+      expect(payload.series.metrics['cacheHit.fast']).toHaveLength(1)
+      expect(payload.series.metrics['cacheHit.fast'][0]).toBeGreaterThan(0)
+      expect(payload.series.metrics['cacheHit.fast'][0]).toBeLessThanOrEqual(1)
     } finally {
       store.close()
     }

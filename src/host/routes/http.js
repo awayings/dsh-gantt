@@ -39,6 +39,7 @@ import { todayIso } from '../tree.js'
  * @property {GanttEndpoint[]} endpoints
  * @property {(name: string) => unknown} get
  * @property {import('../session-titles.js').SessionTitles} titles
+ * @property {import('../model-usage.js').ModelUsageScanner} [modelUsage]
  */
 
 /**

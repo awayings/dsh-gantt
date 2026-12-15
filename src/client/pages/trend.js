@@ -5,6 +5,7 @@ import { TrendGlyph } from '../icons.js'
 import { CSS } from '../styles/index.js'
 import { CSS_HEALTH } from '../styles/health.js'
 import { CSS_TREND } from '../styles/trend.js'
+import { CACHE_HIT_MODELS, cacheHitMetricKey } from '../../shared/model-usage.js'
 import { h } from '../dom.js'
 
 /** Selectable timeline windows, in days. */
@@ -13,13 +14,20 @@ const RANGES = [30, 90, 180]
 /** Chart geometry: the SVG viewBox and its inner margins. */
 const VIEW_WIDTH = 720
 const VIEW_HEIGHT = 240
-const MARGIN = { top: 16, right: 20, bottom: 28, left: 46 }
+const MARGIN = { top: 28, right: 20, bottom: 28, left: 46 }
 
 /** Days one before/after comparison spans on each side of a marker. */
 const DELTA_SPAN = 7
+/** Minimum horizontal gap between chart marker centers, in viewBox pixels. */
+const MIN_MARKER_SPACING = 18
+/** Dot color priority when one bucket holds several marker kinds. */
+const KIND_PRIORITY = ['version', 'task_done', 'commit']
+/** Tooltip lines before the remaining bucket entries collapse into "+N more". */
+const TOOLTIP_PREVIEW = 6
 
 /** The curated per-day metrics; `kind` picks the card and delta formats. */
 const METRICS = [
+  ...CACHE_HIT_MODELS.map(model => ({ key: cacheHitMetricKey(model), kind: 'percent' })),
   { key: 'attempts', kind: 'count' },
   { key: 'uniqueRate', kind: 'percent' },
   { key: 'multiRate', kind: 'percent' },
@@ -96,12 +104,90 @@ export function valueSegments(values) {
   return segments
 }
 
+/**
+ * Horizontal distance between two adjacent days on the chart.
+ * @param {number} dayCount
+ */
+export function axisStep(dayCount) {
+  return dayCount <= 1 ? 0 : (VIEW_WIDTH - MARGIN.left - MARGIN.right) / (dayCount - 1)
+}
+
+/**
+ * Bucket changes whose chart positions would crowd one another: one bucket per
+ * task day on a 30-day axis, widening to consecutive day spans on 90/180-day
+ * axes so every marker owns a single dot instead of a vertical stack.
+ * @param {any[]} changes newest first
+ * @param {string[]} axis
+ * @param {number} stepX horizontal pixels per day
+ */
+export function bucketChanges(changes, axis, stepX) {
+  const spanDays = Math.max(1, Math.ceil(MIN_MARKER_SPACING / Math.max(stepX, 0.001)))
+  /** @type {Map<number, any[]>} */
+  const bySlot = new Map()
+  for (const change of changes) {
+    const dayIndex = axis.indexOf(change.day)
+    if (dayIndex === -1) continue
+    const slot = Math.floor(dayIndex / spanDays)
+    const list = bySlot.get(slot)
+    if (list === undefined) bySlot.set(slot, [change])
+    else list.push(change)
+  }
+  return [...bySlot.entries()].map(([slot, items]) => {
+    const startIndex = slot * spanDays
+    const endIndex = Math.min(axis.length - 1, startIndex + spanDays - 1)
+    const kinds = [...new Set(items.map(item => item.kind))]
+    const kind = KIND_PRIORITY.find(entry => kinds.includes(entry)) ?? items[0].kind
+    return {
+      key: `bucket:${axis[startIndex]}`,
+      index: startIndex,
+      day: items[0].day,
+      startDay: axis[startIndex],
+      endDay: axis[endIndex],
+      items,
+      kinds,
+      kind,
+    }
+  }).sort((left, right) => right.day.localeCompare(left.day))
+}
+
+/**
+ * Before/after window means around one task-day anchor, or null when either
+ * side has no data.
+ * @param {string[]} axis
+ * @param {(number | null)[]} values
+ * @param {string} day
+ */
+export function deltaAround(axis, values, day) {
+  const index = axis.indexOf(day)
+  if (index === -1) return null
+  const before = meanOf(values, index - DELTA_SPAN, index)
+  const after = meanOf(values, index, index + DELTA_SPAN)
+  return before !== null && after !== null ? { before, after } : null
+}
+
+/**
+ * Render the before/after delta pill shared by bucket and single-change rows.
+ * @param {{ delta: { before: number, after: number } | null, kind: 'count' | 'percent', t: (key: string) => string }} props
+ */
+function DeltaText({ delta, kind, t }) {
+  const tone = delta === null ? '' : delta.after > delta.before ? 'up' : delta.after < delta.before ? 'down' : ''
+  return h('span', { className: 'trend-change-delta', 'data-tone': tone },
+    delta === null
+      ? t('trend.delta.noData')
+      : h(React.Fragment, null,
+        `${t('trend.delta.before')} ${metricText(delta.before, kind)} → ${t('trend.delta.after')} `,
+        h('b', null, metricText(delta.after, kind)),
+      ),
+  )
+}
+
 /** The health metric timeline page. */
 export function TrendPage({ ctx }) {
   const { locale, t } = useLocale(ctx)
   const [days, setDays] = useState(90)
   const [metric, setMetric] = useState('attempts')
   const [selected, setSelected] = useState(null)
+  const [expanded, setExpanded] = useState(() => new Set())
   const { status, data, error, refresh } = useTimelineData(days)
   const shell = (...children) => h('div', { className: 'gantt-page health-page' },
     h('style', { key: 'gantt-css' }, CSS),
@@ -127,8 +213,36 @@ export function TrendPage({ ctx }) {
   const report = /** @type {any} */ (data)
   const axis = report.series.days
   const activeMetric = METRICS.find(entry => entry.key === metric)
-  const values = report.series.metrics[activeMetric.key]
+  const values = report.series.metrics[activeMetric.key] ?? []
   const changes = report.changes
+  const buckets = bucketChanges(changes, axis, axisStep(axis.length))
+  const selectedBucket = buckets.find(bucket => bucket.key === selected
+    || bucket.items.some(/** @param {any} item */ item => item.id === selected)) ?? null
+
+  /** Select one bucket from the chart and reveal its ledger details. */
+  const selectFromChart = (/** @type {any} */ bucket) => {
+    if (selected === bucket.key) {
+      setSelected(null)
+      return
+    }
+    setSelected(bucket.key)
+    setExpanded(current => new Set(current).add(bucket.key))
+  }
+  /** Toggle one ledger bucket row: expand and select, or collapse and deselect. */
+  const toggleBucket = (/** @type {any} */ bucket) => {
+    if (expanded.has(bucket.key)) {
+      setExpanded((current) => {
+        const next = new Set(current)
+        next.delete(bucket.key)
+        return next
+      })
+      if (selected === bucket.key) setSelected(null)
+      return
+    }
+    setExpanded(current => new Set(current).add(bucket.key))
+    setSelected(bucket.key)
+  }
+
   const header = h('header', { className: 'gantt-head' },
     h('div', { className: 'gantt-brand' },
       h('span', { className: 'gantt-brand-mark' }, h(TrendGlyph, { size: 22 })),
@@ -159,8 +273,8 @@ export function TrendPage({ ctx }) {
       ...METRICS.map(entry => h(MetricCard, {
         key: entry.key,
         entry,
-        values: report.series.metrics[entry.key],
-        selected: metric === entry.key,
+        values: report.series.metrics[entry.key] ?? [],
+        selected: activeMetric.key === entry.key,
         onSelect: () => setMetric(entry.key),
         t,
       })),
@@ -176,9 +290,10 @@ export function TrendPage({ ctx }) {
         axis,
         values,
         kind: activeMetric.kind,
-        changes,
+        buckets,
         selected,
-        onSelect: setSelected,
+        onSelect: selectFromChart,
+        t,
       }),
     ),
     h('div', { className: 'trend-legend' },
@@ -192,18 +307,20 @@ export function TrendPage({ ctx }) {
       h('h2', { className: 'health-section-title' }, t('trend.changes.title')),
       h('span', { className: 'health-section-note' }, t('trend.changes.note')),
     ),
-    changes.length === 0
+    buckets.length === 0
       ? h('div', { className: 'health-empty' }, t('trend.changes.empty'))
       : h('div', { className: 'trend-changes' },
-        ...changes.map((change, index) => h(ChangeRow, {
-          key: change.id,
-          change,
-          index,
+        ...buckets.map(bucket => h(ChangeBucket, {
+          key: bucket.key,
+          bucket,
+          expanded: expanded.has(bucket.key),
+          selected: selected === bucket.key,
+          selectedChangeId: selectedBucket?.key === bucket.key && selected !== bucket.key ? selected : null,
+          onToggle: () => toggleBucket(bucket),
+          onSelectChange: id => setSelected(current => current === id ? null : id),
           axis,
           values,
           kind: activeMetric.kind,
-          selected,
-          onSelect: setSelected,
           locale,
           t,
         })),
@@ -285,17 +402,18 @@ export function sparkSegments(values) {
 }
 
 /**
- * The main chart: grid, axis labels, the metric line, and clickable change
- * markers aligned to their task day.
+ * The main chart: grid, axis labels, the metric line, and one clickable
+ * aggregated marker per time bucket on a single top lane.
  * @param {{ axis: string[], values: (number | null)[], kind: 'count' | 'percent',
- *   changes: any[], selected: string | null, onSelect: (id: string | null) => void }} props
+ *   buckets: any[], selected: string | null, onSelect: (bucket: any) => void,
+ *   t: (key: string) => string }} props
  */
-function Chart({ axis, values, kind, changes, selected, onSelect }) {
+function Chart({ axis, values, kind, buckets, selected, onSelect, t }) {
   const innerWidth = VIEW_WIDTH - MARGIN.left - MARGIN.right
   const innerHeight = VIEW_HEIGHT - MARGIN.top - MARGIN.bottom
   const domain = yDomain(values, kind)
   const span = domain.max - domain.min
-  const stepX = axis.length <= 1 ? 0 : innerWidth / (axis.length - 1)
+  const stepX = axisStep(axis.length)
   const xOf = index => MARGIN.left + index * stepX
   const yOf = value => MARGIN.top + innerHeight * (1 - (value - domain.min) / span)
   const gridlines = [0, 0.25, 0.5, 0.75, 1].map((share) => {
@@ -316,45 +434,52 @@ function Chart({ axis, values, kind, changes, selected, onSelect }) {
     className: 'trend-line',
     points: segment.map(([index2, value]) => `${xOf(index2).toFixed(1)},${yOf(value).toFixed(1)}`).join(' '),
   }))
-  /** Markers grouped per day, stacked top to bottom within the day. */
-  const byDay = new Map()
-  for (const change of changes) {
-    const index = axis.indexOf(change.day)
-    if (index === -1) continue
-    const list = byDay.get(change.day)
-    if (list === undefined) byDay.set(change.day, [change])
-    else list.push(change)
-  }
-  const markers = [...byDay.entries()].map(([day, list]) => list.map((change, slot) => {
-    const index = axis.indexOf(day)
-    const x = xOf(index)
-    const y = MARGIN.top + 6 + slot * 11
-    return h('g', { key: change.id },
+  const markers = buckets.map((bucket) => {
+    const count = bucket.items.length
+    const x = xOf(bucket.index)
+    const y = MARGIN.top - 13
+    const radius = count === 1 ? 4 : count >= 10 ? 8 : 6.5
+    const isSelected = selected === bucket.key || bucket.items.some(item => item.id === selected)
+    const preview = bucket.items.slice(0, TOOLTIP_PREVIEW)
+      .map(item => `[${t(`trend.kind.${item.kind}`)}] ${item.subject}`)
+      .join('\n')
+    const more = count > TOOLTIP_PREVIEW ? `\n… +${count - TOOLTIP_PREVIEW}` : ''
+    const period = bucket.startDay === bucket.endDay ? bucket.startDay : `${bucket.startDay} ~ ${bucket.endDay}`
+    return h('g', { key: bucket.key },
       h('line', {
         className: 'trend-marker-line',
+        'data-selected': isSelected,
         x1: x,
         x2: x,
-        y1: MARGIN.top + 4 + slot * 11,
+        y1: y + radius + 2,
         y2: MARGIN.top + innerHeight,
       }),
       h('circle', {
         className: 'trend-marker-dot',
-        'data-kind': change.kind,
-        'data-selected': selected === change.id,
+        'data-kind': bucket.kind,
+        'data-count': count,
+        'data-selected': isSelected,
         cx: x,
         cy: y,
-        r: 4,
+        r: radius,
       },
-      h('title', null, change.subject)),
+      h('title', null, `${period} · ${t('trend.changes.count').replace('{count}', String(count))}\n${preview}${more}`)),
+      count > 1 ? h('text', {
+        className: 'trend-marker-count',
+        x,
+        y: y + 2.5,
+        textAnchor: 'middle',
+        'data-dense': count >= 100,
+      }, String(count)) : null,
       h('circle', {
         className: 'trend-marker-hit',
         cx: x,
         cy: y,
-        r: 11,
-        onClick: () => onSelect(selected === change.id ? null : change.id),
+        r: Math.max(10, radius + 3),
+        onClick: () => onSelect(bucket),
       }),
     )
-  }))
+  })
   return h('svg', {
     className: 'trend-chart',
     viewBox: `0 0 ${VIEW_WIDTH} ${VIEW_HEIGHT}`,
@@ -363,54 +488,112 @@ function Chart({ axis, values, kind, changes, selected, onSelect }) {
   ...gridlines,
   ...dayLabels,
   ...lineSegments,
-  ...markers.flat(),
+  ...markers,
   )
 }
 
 /**
- * One ledger row: what went live, when, its task link, and the selected
- * metric's mean around the marker.
+ * One aggregated ledger row: the bucket's period, per-kind counts, latest
+ * subject, and bucket-level delta; expands to the individual change rows.
+ * @param {{ bucket: any, expanded: boolean, selected: boolean, selectedChangeId: string | null,
+ *   onToggle: () => void, onSelectChange: (id: string) => void, axis: string[], values: (number | null)[],
+ *   kind: 'count' | 'percent', locale: string, t: (key: string) => string }} props
+ */
+function ChangeBucket({ bucket, expanded, selected, selectedChangeId, onToggle, onSelectChange, axis, values, kind, locale, t }) {
+  const delta = deltaAround(axis, values, bucket.day)
+  const count = bucket.items.length
+  const latest = bucket.items[0]
+  const period = bucket.startDay === bucket.endDay
+    ? formatDateTime(latest.at, locale)
+    : `${bucket.startDay.slice(5)} ~ ${bucket.endDay.slice(5)}`
+  const actionLabel = t(expanded ? 'trend.changes.collapse' : 'trend.changes.expand')
+  return h('div', {
+    className: 'trend-bucket',
+    'data-kind': bucket.kind,
+    'data-selected': selected,
+    'data-expanded': expanded,
+  },
+  h('div', {
+    className: 'trend-change trend-bucket-head',
+    'data-kind': bucket.kind,
+    'data-selected': selected,
+    onClick: onToggle,
+  },
+  h('button', {
+    className: 'trend-bucket-toggle',
+    type: 'button',
+    'aria-expanded': expanded,
+    'aria-label': actionLabel,
+    title: actionLabel,
+    onClick: (event) => {
+      event.stopPropagation()
+      onToggle()
+    },
+  }, expanded ? '▾' : '▸'),
+  h('span', { className: 'trend-bucket-kinds' },
+    ...bucket.kinds.map(markerKind => h('span', {
+      key: markerKind,
+      className: 'trend-change-kind',
+      'data-kind': markerKind,
+    }, t(`trend.kind.${markerKind}`) + (bucket.items.filter(item => item.kind === markerKind).length > 1
+      ? ` ×${bucket.items.filter(item => item.kind === markerKind).length}`
+      : ''))),
+  ),
+  h('span', { className: 'trend-change-at' }, period),
+  h('span', { className: 'trend-change-subject', title: latest.detail ?? '' },
+    latest.subject,
+    count > 1 ? h('span', { className: 'trend-bucket-more' }, ` ${t('trend.changes.more').replace('{count}', String(count - 1))}`) : null,
+  ),
+  h(DeltaText, { delta, kind, t }),
+  ),
+  expanded ? h('div', { className: 'trend-bucket-items' },
+    ...bucket.items.map((change, index) => h(ChangeItem, {
+      key: change.id,
+      change,
+      index,
+      axis,
+      values,
+      kind,
+      selected: selectedChangeId === change.id,
+      onSelect: () => onSelectChange(change.id),
+      locale,
+      t,
+    })),
+  ) : null,
+  )
+}
+
+/**
+ * One individual change row inside an expanded bucket: what went live, when,
+ * its task link, and the selected metric's mean around that exact marker.
  * @param {{ change: any, index: number, axis: string[], values: (number | null)[],
- *   kind: 'count' | 'percent', selected: string | null, onSelect: (id: string | null) => void,
+ *   kind: 'count' | 'percent', selected: boolean, onSelect: () => void,
  *   locale: string, t: (key: string) => string }} props
  */
-function ChangeRow({ change, index, axis, values, kind, selected, onSelect, locale, t }) {
-  const indexOfDay = axis.indexOf(change.day)
-  let delta = null
-  if (indexOfDay !== -1) {
-    const before = meanOf(values, indexOfDay - DELTA_SPAN, indexOfDay)
-    const after = meanOf(values, indexOfDay, indexOfDay + DELTA_SPAN)
-    if (before !== null && after !== null) delta = { before, after }
-  }
-  const taskLink = change.kind === 'task_done' || change.taskNumber !== null
-    ? h('span', { className: 'trend-change-task' }, change.taskId
+function ChangeItem({ change, index, axis, values, kind, selected, onSelect, locale, t }) {
+  const delta = deltaAround(axis, values, change.day)
+  const hasTask = change.kind === 'task_done' || (typeof change.taskNumber === 'string' && change.taskNumber !== '')
+  const taskLink = hasTask
+    ? h('span', { className: 'trend-change-task' }, change.taskId && change.taskNumber
       ? `${t('trend.changes.task').replace('{number}', change.taskNumber)} · ${change.taskTitle}`
-      : t('trend.changes.noTask').replace('{number}', change.taskNumber))
+      : `${t('trend.changes.noTask').replace('{number}', change.taskNumber ?? change.ref)}`)
     : null
   const session = change.sessionId
     ? h('span', { className: 'trend-change-session' },
-      change.sessionTitle !== '' ? change.sessionTitle : change.sessionId.slice(0, 8))
+      typeof change.sessionTitle === 'string' && change.sessionTitle !== '' ? change.sessionTitle : change.sessionId.slice(0, 8))
     : null
-  const tone = delta === null ? '' : delta.after > delta.before ? 'up' : delta.after < delta.before ? 'down' : ''
   return h('div', {
-    className: 'trend-change',
+    className: 'trend-change trend-change-item',
     'data-kind': change.kind,
-    'data-selected': selected === change.id,
+    'data-selected': selected,
     'data-index': index,
-    onClick: () => onSelect(selected === change.id ? null : change.id),
+    onClick: onSelect,
   },
   h('span', { className: 'trend-change-kind', 'data-kind': change.kind }, t(`trend.kind.${change.kind}`)),
   h('span', { className: 'trend-change-at' }, formatDateTime(change.at, locale)),
   h('span', { className: 'trend-change-subject', title: change.detail ?? '' }, change.subject),
   taskLink,
   session,
-  h('span', { className: 'trend-change-delta', 'data-tone': tone },
-    delta === null
-      ? t('trend.delta.noData')
-      : h(React.Fragment, null,
-        `${t('trend.delta.before')} ${metricText(delta.before, kind)} → ${t('trend.delta.after')} `,
-        h('b', null, metricText(delta.after, kind)),
-      ),
-  ),
+  h(DeltaText, { delta, kind, t }),
   )
 }

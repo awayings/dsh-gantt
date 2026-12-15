@@ -101,8 +101,34 @@ describe('health timeline series', () => {
     expect(metrics.errors).toEqual([0, 0, 1])
     expect(metrics.treeTotal).toEqual([null, null, null])
     expect(metrics.doneWhenCoverage).toEqual([null, null, null])
+    expect(metrics['cacheHit.go-cheap']).toEqual([null, null, null])
+    expect(metrics['cacheHit.go-pro']).toEqual([null, null, null])
+    expect(metrics['cacheHit.fast']).toEqual([null, null, null])
     expect(report.since).toBe('2026-12-12T12:00:00.000Z')
     expect(report.changes).toEqual([])
+  })
+
+  it('derives weighted per-model cache hit rates from scanned session usage', () => {
+    const active = freshStore()
+    const report = healthTimeline(active, {
+      days: 3,
+      now: NOW,
+      modelUsage: {
+        '2026-12-14': {
+          'go-cheap': { input: 200, read: 600, write: 200 },
+          'go-pro': { input: 0, read: 0, write: 0 },
+        },
+        '2026-12-15': {
+          'go-cheap': { input: 100, read: 300, write: 0 },
+          fast: { input: 0, read: 90, write: 10 },
+        },
+      },
+    })
+    const { metrics } = report.series
+    expect(metrics['cacheHit.go-cheap']).toEqual([null, 0.6, 0.75])
+    // A zero-prompt day has no denominator and breaks the line.
+    expect(metrics['cacheHit.go-pro']).toEqual([null, null, null])
+    expect(metrics['cacheHit.fast']).toEqual([null, null, 0.9])
   })
 
   it('keeps near-duplicates and empty-tree answers outside both rates', () => {

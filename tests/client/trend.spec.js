@@ -15,7 +15,16 @@ import {
   text,
   unmountAll,
 } from './harness.js'
-import { metricText, meanOf, sparkSegments, valueSegments, yDomain } from '../../src/client/pages/trend.js'
+import {
+  axisStep,
+  bucketChanges,
+  deltaAround,
+  metricText,
+  meanOf,
+  sparkSegments,
+  valueSegments,
+  yDomain,
+} from '../../src/client/pages/trend.js'
 
 afterEach(unmountAll)
 
@@ -25,6 +34,9 @@ const TIMELINE = 'api/gantt/health/timeline'
 function timelinePayload(overrides = {}) {
   const days = Array.from({ length: 10 }, (_, index) => `2026-12-${String(index + 6).padStart(2, '0')}`)
   const metrics = {
+    'cacheHit.go-cheap': [0.95, 0.96, 0.97, null, 0.94, 0.97, 0.96, 0.98, 0.95, 0.96],
+    'cacheHit.go-pro': [null, null, 0.9, null, null, 0.92, 0.93, null, null, 0.91],
+    'cacheHit.fast': [0.98, 0.99, 0.99, null, 0.98, 1, 0.99, 0.98, 0.99, 0.99],
     sessions: [1, 1, 2, 0, 1, 3, 2, 1, 2, 2],
     attempts: [2, 1, 3, 0, 2, 4, 3, 1, 2, 2],
     uniqueRate: [0.5, 1, 0.33, null, 0.5, 0.75, 0.67, 1, 0.5, 1],
@@ -116,6 +128,7 @@ describe('trend page registration and dictionaries', () => {
     expect(app.trendPage().def).toEqual({ name: 'main', key: 'trend' })
     const zh = setupApp({ locale: 'zh' })
     expect(zh.trendSidebar().def.label()).toBe('指标时序')
+    expect(zh.dicts[NS].zh['trend.metric.cacheHit.go-cheap']).toBe('go-cheap 缓存命中率')
   })
 
   it('ships complete trend dictionaries in both locales', () => {
@@ -123,7 +136,7 @@ describe('trend page registration and dictionaries', () => {
     const { en, zh } = app.dicts[NS]
     expect(Object.keys(zh).sort()).toEqual(Object.keys(en).sort())
     const trendKeys = Object.keys(en).filter(key => key.startsWith('trend.') || key === 'nav.trend')
-    expect(trendKeys.length).toBeGreaterThan(40)
+    expect(trendKeys.length).toBeGreaterThan(45)
     for (const key of trendKeys) {
       expect(typeof en[key], key).toBe('string')
       expect(en[key].length, key).toBeGreaterThan(0)
@@ -171,6 +184,8 @@ describe('trend chart helpers', () => {
     expect(meanOf([1, 2, 3, null, 4], 0, 5)).toBe(2.5)
     expect(meanOf([null, null], 0, 2)).toBeNull()
     expect(meanOf([1, 2], 5, 9)).toBeNull()
+    expect(deltaAround(['2026-12-14', '2026-12-15'], [2, 4], '2026-12-15')).toEqual({ before: 2, after: 4 })
+    expect(deltaAround(['2026-12-14', '2026-12-15'], [2, 4], '2026-12-16')).toBeNull()
   })
 
   it('draws sparkline polylines scaled to the mini viewport', () => {
@@ -179,78 +194,245 @@ describe('trend chart helpers', () => {
     expect(sparkSegments([])).toEqual([])
     expect(sparkSegments([5])).toEqual(['1.0,3.0'])
   })
+
+  it('computes axis spacing for single-day and multi-day windows', () => {
+    expect(axisStep(1)).toBe(0)
+    expect(axisStep(0)).toBe(0)
+    expect(axisStep(2)).toBe(654)
+  })
+
+  it('buckets same-day changes and widens spans on crowded axes by kind priority', () => {
+    const axis = ['2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16']
+    const changes = [
+      { id: 'c1', kind: 'commit', day: '2026-12-15', at: '2026-12-15T12:00:00Z', subject: 'newest' },
+      { id: 'c2', kind: 'commit', day: '2026-12-15', at: '2026-12-15T11:00:00Z', subject: 'older' },
+      { id: 'c3', kind: 'task_done', day: '2026-12-14', at: '2026-12-14T10:00:00Z', subject: 'done' },
+      { id: 'c4', kind: 'commit', day: '2026-12-13', at: '2026-12-13T10:00:00Z', subject: 'outside-bucket' },
+      { id: 'c5', kind: 'version', day: '2026-12-16', at: '2026-12-16T10:00:00Z', subject: 'next-bucket' },
+      { id: 'c6', kind: 'commit', day: '2026-12-01', at: '2026-12-01T10:00:00Z', subject: 'outside-axis' },
+    ]
+    const daily = bucketChanges(changes, axis, 20)
+    expect(daily.map(bucket => [bucket.key, bucket.kind, bucket.items.length])).toEqual([
+      ['bucket:2026-12-16', 'version', 1],
+      ['bucket:2026-12-15', 'commit', 2],
+      ['bucket:2026-12-14', 'task_done', 1],
+      ['bucket:2026-12-13', 'commit', 1],
+    ])
+    // 90-day spacing (7.3px/day) merges consecutive days into 3-day buckets.
+    const wide = bucketChanges(changes, axis, 654 / 89)
+    expect(wide).toHaveLength(2)
+    expect(wide[0]).toMatchObject({ key: 'bucket:2026-12-16', kind: 'version' })
+    expect(wide[1]).toMatchObject({
+      key: 'bucket:2026-12-13',
+      startDay: '2026-12-13',
+      endDay: '2026-12-15',
+      day: '2026-12-15',
+      kind: 'task_done',
+    })
+    expect(wide[1].items.map(item => item.id)).toEqual(['c1', 'c2', 'c3', 'c4'])
+    // Degenerate zero spacing never divides by zero.
+    expect(bucketChanges(changes, axis, 0)).toHaveLength(1)
+    expect(bucketChanges([], axis, 10)).toEqual([])
+    // Unknown marker kinds fall back to the newest entry's kind; one-sided
+    // before/after windows report insufficient data.
+    const custom = bucketChanges([
+      { id: 'k1', kind: 'deploy', day: '2026-12-14', at: '2026-12-14T10:00:00Z', subject: 'deploy' },
+    ], axis, 20)
+    expect(custom[0].kind).toBe('deploy')
+  })
 })
 
 describe('trend page rendering', () => {
-  it('renders the metric cards, the chart with markers, and the ledger', async () => {
+  it('renders fifteen metric cards including the three model cache hit rates', async () => {
     const { view } = await renderTrend()
     expect(text(view.container, '.gantt-title')).toBe('Metric timeline')
     const cards = qa(view.container, '[data-section="metrics"] .health-card')
-    expect(cards).toHaveLength(12)
+    expect(cards).toHaveLength(15)
+    expect(text(cards[0], '.health-card-label')).toBe('go-cheap cache hit')
+    expect(text(cards[0], '.health-card-hint')).toBe('window mean')
+    expect(text(cards[0], '.health-card-value')).toBe('96.0%')
+    expect(text(cards[1], '.health-card-label')).toBe('go-pro cache hit')
+    expect(text(cards[2], '.health-card-label')).toBe('fast cache hit')
     // The attempts card is selected by default; its headline is the window total.
     const selected = q(view.container, '[data-section="metrics"] .health-card[data-selected="true"]')
     expect(selected.getAttribute('data-metric')).toBe('attempts')
     expect(text(selected, '.health-card-value')).toBe('20')
     expect(text(selected, '.health-card-hint')).toBe('window total')
-    // Card sparklines exist for series with data.
     // Series with gaps break into extra polyline segments.
-    expect(qa(view.container, '.trend-card-spark polyline').length).toBeGreaterThanOrEqual(12)
-    // The chart plots the selected metric with day labels and four markers.
+    expect(qa(view.container, '.trend-card-spark polyline').length).toBeGreaterThanOrEqual(15)
+    // Same-day version + commit aggregate into one dot with a count badge.
     const chart = q(view.container, '.trend-chart')
     expect(qa(chart, 'polyline.trend-line')).toHaveLength(1)
     expect(qa(chart, '.trend-axis-text').length).toBeGreaterThan(10)
-    expect(qa(chart, '.trend-marker-dot')).toHaveLength(4)
+    expect(qa(chart, '.trend-marker-dot')).toHaveLength(3)
     expect(qa(chart, '.trend-marker-dot[data-kind="version"]')).toHaveLength(1)
     expect(qa(chart, '.trend-marker-dot[data-kind="task_done"]')).toHaveLength(1)
-    // The ledger lists every change with kinds, session titles, and deltas.
-    const rows = qa(view.container, '[data-section="changes"] .trend-change')
-    expect(rows).toHaveLength(4)
+    expect(text(chart, '.trend-marker-count')).toBe('2')
+    // The ledger lists one row per time bucket.
+    const rows = qa(view.container, '[data-section="changes"] .trend-bucket-head')
+    expect(rows).toHaveLength(3)
     expect(rows[0].getAttribute('data-kind')).toBe('task_done')
     expect(text(rows[0], '.trend-change-subject')).toBe('Health timeline')
-    expect(text(rows[0], '.trend-change-task')).toContain('3.1.3.1.56')
-    expect(text(rows[0], '.trend-change-session')).toBe('Fix the thing')
     expect(text(rows[0], '.trend-change-delta')).toContain('7d before 2.1 → after 2')
     expect(rows[1].getAttribute('data-kind')).toBe('version')
-    expect(text(rows[3], '.trend-change-task')).toContain('Unlinked task number 9.9.9')
+    expect(text(rows[1], '.trend-change-subject')).toContain('2.0.0 +1 more')
+    expect(text(rows[2], '.trend-change-subject')).toContain('chore: renumbered')
+    // Individual details stay collapsed until requested.
+    expect(qa(view.container, '.trend-change-item')).toHaveLength(0)
   })
 
-  it('switches the plotted metric from a card click', async () => {
+  it('plots a model cache hit rate card on the full percentage scale', async () => {
     const { view } = await renderTrend()
-    click(q(view.container, '.health-card[data-metric="doneWhenCoverage"]'))
+    click(q(view.container, '.health-card[data-metric="cacheHit.go-cheap"]'))
     await flush()
-    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('doneWhen coverage')
+    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('go-cheap cache hit')
     const chart = q(view.container, '.trend-chart')
-    // Percent metric: five gridlines 0%..100% with clean labels.
     expect(qa(chart, '.trend-axis-text')[4].textContent).toBe('100%')
-    // Tree snapshots start mid-window, so the line breaks at the gap.
-    expect(qa(chart, 'polyline.trend-line')).toHaveLength(1)
+    // One null day (2026-12-09) splits the series into two segments.
+    expect(qa(chart, 'polyline.trend-line')).toHaveLength(2)
   })
 
-  it('selects a marker from the chart and highlights the ledger row', async () => {
+  it('aggregates crowded multi-day buckets on long windows', async () => {
+    const long = timelinePayload()
+    const days = Array.from({ length: 30 }, (_, index) => {
+      const month = index < 15 ? 11 : 12
+      const day = month === 11 ? 16 + index : index - 14
+      return `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    })
+    long.series.days = days
+    // On a 90-day axis (stepX 7.35px), consecutive days share one bucket.
+    const ninety = timelinePayload({ days: 90 })
+    ninety.series.days = Array.from({ length: 90 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 8, 17 + index))
+      return date.toISOString().slice(0, 10)
+    })
+    ninety.changes = [
+      { id: 'n1', kind: 'commit', at: '2026-12-15T10:00:00Z', day: '2026-12-15', ref: '1', subject: 'c1', taskNumber: null },
+      { id: 'n2', kind: 'commit', at: '2026-12-14T10:00:00Z', day: '2026-12-14', ref: '2', subject: 'c2', taskNumber: null },
+      { id: 'n3', kind: 'commit', at: '2026-12-13T10:00:00Z', day: '2026-12-13', ref: '3', subject: 'c3', taskNumber: null },
+    ]
+    const { view } = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(ninety) })
+    const dots = qa(view.container, '.trend-marker-dot')
+    expect(dots).toHaveLength(1)
+    expect(text(view.container, '.trend-marker-count')).toBe('3')
+    const head = q(view.container, '.trend-bucket-head')
+    expect(text(head, '.trend-change-at')).toMatch(/12-1\d ~ 12-1\d/)
+  })
+
+  it('selects an aggregated marker from the chart and expands its ledger details', async () => {
     const { view } = await renderTrend()
-    // jsdom SVG elements expose no .click(); dispatch a mouse event instead.
     const hits = qa(view.container, '.trend-marker-hit')
-    expect(hits).toHaveLength(4)
+    expect(hits).toHaveLength(3)
     mouseEvent(hits[1], 'click')
     await flush()
-    const selectedRow = q(view.container, '.trend-change[data-selected="true"]')
-    expect(selectedRow.getAttribute('data-kind')).toBe('version')
+    const bucket = q(view.container, '.trend-bucket[data-selected="true"]')
+    expect(bucket.getAttribute('data-kind')).toBe('version')
+    expect(bucket.getAttribute('data-expanded')).toBe('true')
+    const items = qa(bucket, '.trend-change-item')
+    expect(items).toHaveLength(2)
+    expect(items[1].textContent).toContain('Task 3.1.3.1.56')
+    expect(q(bucket, '.trend-change-task')).not.toBeNull()
     expect(q(view.container, '.trend-marker-dot[data-selected="true"]')).not.toBeNull()
-    // Clicking again clears the selection.
+    // Clicking the selected chart marker again clears the selection.
     mouseEvent(hits[1], 'click')
     await flush()
-    expect(q(view.container, '.trend-change[data-selected="true"]')).toBeNull()
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).toBeNull()
   })
 
-  it('toggles the same selection from a ledger row click', async () => {
+  it('toggles buckets from the ledger row and chevron and selects individual changes', async () => {
     const { view } = await renderTrend()
-    const row = qa(view.container, '.trend-change')[2]
-    click(row)
+    const rows = qa(view.container, '.trend-bucket-head')
+    // Row click expands and selects; a second click collapses and deselects.
+    click(rows[1])
     await flush()
-    expect(q(view.container, '.trend-change[data-selected="true"]').getAttribute('data-kind')).toBe('commit')
-    click(row)
+    expect(qa(view.container, '.trend-change-item')).toHaveLength(2)
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).not.toBeNull()
+    click(q(view.container, '.trend-bucket[data-selected="true"] .trend-bucket-head'))
     await flush()
-    expect(q(view.container, '.trend-change[data-selected="true"]')).toBeNull()
+    expect(qa(view.container, '.trend-change-item')).toHaveLength(0)
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).toBeNull()
+
+    // The chevron toggles expansion once (no double-fire) and selects the bucket.
+    click(qa(view.container, '.trend-bucket-head .trend-bucket-toggle')[1])
+    await flush()
+    const bucket = q(view.container, '.trend-bucket[data-expanded="true"]')
+    expect(bucket.getAttribute('data-selected')).toBe('true')
+    const items = qa(bucket, '.trend-change-item')
+    expect(text(items[0], '.trend-change-subject')).toBe('2.0.0')
+    expect(text(items[1], '.trend-change-task')).toContain('3.1.3.1.56')
+    expect(text(items[1], '.trend-change-task')).toContain('Health timeline')
+    expect(text(items[1], '.trend-change-delta')).toContain('7d before 2 → after 2')
+
+    // Selecting one individual change highlights its bucket dot and toggles off.
+    click(items[1])
+    await flush()
+    expect(q(bucket, '.trend-change-item[data-selected="true"]')).not.toBeNull()
+    expect(q(view.container, '.trend-marker-dot[data-selected="true"]')).not.toBeNull()
+    click(q(bucket, '.trend-change-item[data-selected="true"]'))
+    await flush()
+    expect(q(bucket, '.trend-change-item[data-selected="true"]')).toBeNull()
+    expect(q(view.container, '.trend-marker-dot[data-selected="true"]')).toBeNull()
+
+    // Collapse via the chevron.
+    click(q(bucket, '.trend-bucket-toggle'))
+    await flush()
+    expect(qa(view.container, '.trend-change-item')).toHaveLength(0)
+
+    // Expanding an unselected bucket and collapsing it keeps selection cleared.
+    click(qa(view.container, '.trend-bucket-head')[1])
+    await flush()
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).not.toBeNull()
+    click(q(view.container, '.trend-bucket[data-selected="true"] .trend-bucket-head'))
+    await flush()
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).toBeNull()
+    // Clicking an already-selected bucket's chevron collapses and deselects.
+    click(qa(view.container, '.trend-bucket-head .trend-bucket-toggle')[1])
+    await flush()
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).not.toBeNull()
+    click(q(view.container, '.trend-bucket[data-selected="true"] .trend-bucket-toggle'))
+    await flush()
+    expect(q(view.container, '.trend-bucket[data-selected="true"]')).toBeNull()
+  })
+
+  it('caps long tooltips and dense count badges on busy buckets', async () => {
+    const busy = timelinePayload()
+    /** @type {any[]} */
+    const bulk = [{
+      id: 'busy-done',
+      kind: 'task_done',
+      at: '2026-12-14T12:00:00.000Z',
+      day: '2026-12-14',
+      ref: 'task-x',
+      subject: 'orphan completion',
+      taskNumber: '3.1.3.1.57',
+      sessionId: 'sess-orphan-123456',
+    }, ...Array.from({ length: 105 }, (_, index) => ({
+      id: `busy-${index}`,
+      kind: 'commit',
+      at: `2026-12-14T${String(10 - (index % 10)).padStart(2, '0')}:00:00.000Z`,
+      day: '2026-12-14',
+      ref: String(index).padStart(40, '0'),
+      subject: `commit ${index}`,
+      taskNumber: null,
+    }))]
+    busy.changes = bulk
+    const { view } = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(busy) })
+    const dot = q(view.container, '.trend-marker-dot')
+    expect(dot.getAttribute('data-count')).toBe('106')
+    expect(dot.getAttribute('r')).toBe('8')
+    const badge = q(view.container, '.trend-marker-count')
+    expect(badge.getAttribute('data-dense')).toBe('true')
+    expect(badge.textContent).toBe('106')
+    expect(q(dot, 'title').textContent).toContain('106 changes')
+    expect(q(dot, 'title').textContent).toContain('… +100')
+    expect(text(view.container, '.trend-bucket-head .trend-change-subject')).toContain('orphan completion')
+    expect(text(view.container, '.trend-bucket-head .trend-change-subject')).toContain('+105 more')
+    click(q(view.container, '.trend-bucket-head'))
+    await flush()
+    const firstItem = q(view.container, '.trend-change-item')
+    expect(text(firstItem, '.trend-change-session')).toBe('sess-orp')
+    expect(text(firstItem, '.trend-change-task')).toBe('Unlinked task number 3.1.3.1.57')
+    expect(qa(view.container, '.trend-bucket-head .trend-change-kind').map(el => el.textContent)).toEqual(['Task done', 'Commit ×105'])
   })
 
   it('switches the window and refreshes on demand', async () => {
@@ -275,6 +457,9 @@ describe('trend page rendering', () => {
       series: {
         days: ['2026-12-06', '2026-12-15'],
         metrics: {
+          'cacheHit.go-cheap': [null, null],
+          'cacheHit.go-pro': [null, null],
+          'cacheHit.fast': [null, null],
           sessions: [0, 0],
           attempts: [0, 0],
           uniqueRate: [null, null],
@@ -295,10 +480,11 @@ describe('trend page rendering', () => {
     const cards = qa(view.container, '[data-section="metrics"] .health-card')
     // Count metrics read zero (a real day with no events); only rates and
     // missing snapshots show the em dash.
-    expect(text(cards[0], '.health-card-value')).toBe('0')
-    expect(text(cards[2], '.health-card-value')).toBe('—')
-    expect(text(cards[10], '.health-card-value')).toBe('—')
-    expect(q(cards[10], '.trend-card-spark')).toBeNull()
+    expect(text(cards[0], '.health-card-value')).toBe('—')
+    expect(text(cards[3], '.health-card-value')).toBe('0')
+    expect(text(cards[4], '.health-card-value')).toBe('—')
+    expect(text(cards[13], '.health-card-value')).toBe('—')
+    expect(q(cards[13], '.trend-card-spark')).toBeNull()
     // The selected attempts series is defined (all zero), so one flat line.
     expect(qa(q(view.container, '.trend-chart'), 'polyline.trend-line')).toHaveLength(1)
     expect(qa(view.container, '.trend-marker-dot')).toHaveLength(0)
@@ -321,10 +507,8 @@ describe('trend page rendering', () => {
     expect(text(view.container, '.gantt-title')).toBe('Metric timeline')
   })
 
-  it('marks every delta tone and reads fallback labels', async () => {
+  it('marks every delta tone and reads fallback labels inside expanded buckets', async () => {
     const metrics = timelinePayload().series.metrics
-    // Four days of attempts: a rising marker, a flat one, and a leading-edge
-    // one with no "before" data.
     const days = ['2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15']
     const series = { days, metrics: { ...metrics, attempts: [2, 4, 3, 3] } }
     const changes = [
@@ -359,29 +543,31 @@ describe('trend page rendering', () => {
       },
     ]
     const { view } = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse({ ...timelinePayload(), series, changes }) })
-    const rows = qa(view.container, '[data-section="changes"] .trend-change')
-    // 2026-12-13: before [2] → 2, after [4,3,3] → 3.3: rising.
-    expect(rows[0].querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('up')
-    // 2026-12-15: before (2+4+3)/3 → 3, after [3] → 3: unchanged.
-    expect(rows[1].querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('')
-    // 2026-12-12: no days before the marker: not enough data.
-    expect(text(rows[2], '.trend-change-delta')).toBe('not enough data around it')
-    expect(q(rows[1], '.trend-change-session')).toBeNull()
-    // A blank resolved title falls back to the short session id.
-    expect(text(rows[0], '.trend-change-session')).toBe('sess-pla')
-    // A change whose day is outside the axis renders no chart marker.
-    const withOutside = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse({ ...timelinePayload(),
-      series,
-      changes: [...changes, {
-        id: 'c-outside',
-        kind: 'commit',
-        at: '2026-12-01T09:00:00.000Z',
-        day: '2026-12-01',
-        ref: 'o'.repeat(40),
-        subject: 'outside',
-        taskNumber: null,
-      }] }) })
-    expect(qa(withOutside.view.container, '.trend-marker-dot')).toHaveLength(3)
+    const heads = qa(view.container, '.trend-bucket-head')
+    expect(heads[0].querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('')
+    expect(heads[1].querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('up')
+    expect(heads[2].querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('')
+    expect(text(heads[2], '.trend-change-delta')).toBe('not enough data around it')
+    expect(text(heads[1], '.trend-change-delta')).toContain('7d before 2 → after 3.3')
+    // Expand the flat bucket: before (2+4+3)/3 → 3, after [3] → 3: unchanged,
+    // and expanding the 12-13 commit shows the short-id fallback for a blank title.
+    click(heads[0])
+    await flush()
+    const item = q(view.container, '.trend-change-item')
+    expect(item.querySelector('.trend-change-delta').getAttribute('data-tone')).toBe('')
+    expect(q(item, '.trend-change-session')).toBeNull()
+    click(qa(view.container, '.trend-bucket-head')[1])
+    await flush()
+    const expanded = qa(view.container, '.trend-bucket[data-expanded="true"]')
+    expect(text(expanded.at(-1), '.trend-change-item .trend-change-session')).toBe('sess-pla')
+  })
+
+  it('falls back safely when a metric key or its series is missing', async () => {
+    const sparse = timelinePayload()
+    delete sparse.series.metrics.attempts
+    const { view } = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(sparse) })
+    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Classify attempts')
+    expect(q(view.container, '.trend-chart polyline.trend-line')).toBeNull()
   })
 
   it('renders a single-day axis and thins day labels on long axes', async () => {
@@ -391,11 +577,9 @@ describe('trend page rendering', () => {
       metrics: { ...timelinePayload().series.metrics, attempts: [4], sessions: [1] },
     }
     const one = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(single) })
-    // A one-day axis still draws the line without dividing by zero.
     expect(qa(one.view.container, '.trend-chart polyline.trend-line')).toHaveLength(1)
 
     const long = timelinePayload()
-    // Thirty consecutive days from 2026-11-16 through 2026-12-15.
     const days = Array.from({ length: 30 }, (_, index) => {
       const month = index < 15 ? 11 : 12
       const day = month === 11 ? 16 + index : index - 14
@@ -413,7 +597,6 @@ describe('trend page rendering', () => {
     }
     const many = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(long) })
     const labels = qa(many.view.container, '.trend-chart .trend-axis-text')
-    // 5 gridline labels plus every 3rd day and the last day.
     expect(labels.length).toBeLessThan(30)
     expect(labels.at(-1).textContent).toBe('12-15')
   })

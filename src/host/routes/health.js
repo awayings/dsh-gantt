@@ -50,11 +50,12 @@ export const healthRoute = {
 export const timelineRoute = {
   method: 'GET',
   path: '/api/gantt/health/timeline',
-  description: 'Read the health metric timeline: per-day usage metrics and tree-quality snapshots with version, commit, and task-completion markers. Query: days? (1-365, default 90).',
-  fetch: async (request, { store, titles }) => {
+  description: 'Read the health metric timeline: per-day usage metrics, tracked-model cache hit rates, and tree-quality snapshots with version, commit, and task-completion markers. Query: days? (1-365, default 90).',
+  fetch: async (request, { store, titles, modelUsage }) => {
     const params = new URL(request.url, 'http://localhost').searchParams
     const days = requestedDays(params.get('days'), 90)
-    const report = store.healthTimeline({ days })
+    const usage = modelUsage === undefined ? undefined : await modelUsage.daily()
+    const report = store.healthTimeline({ days, modelUsage: usage })
     const sessionIds = /** @type {string[]} */ ([...new Set(report.changes.map(
       /** @param {{ sessionId?: string }} change */ change => change.sessionId ?? '',
     ))].filter(id => id !== ''))

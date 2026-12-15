@@ -882,8 +882,11 @@ curl -s 'http://127.0.0.1:3080/api/gantt/health/timeline?days=90'
 carries the continuous day axis (`days`, task-day zone) and one aligned array
 per metric: `sessions`, `attempts`, `uniqueRate`, `multiRate`, `resolves`,
 `corrections`, `calls`, `focus`, `drilldown`, `errors` from the usage ledger,
-and `treeTotal` / `doneWhenCoverage` from the daily snapshots (`null` on days
-without a snapshot or a rate denominator). `changes` lists the window's change
+`cacheHit.go-cheap` / `cacheHit.go-pro` / `cacheHit.fast` from the incremental
+session-log usage scan (`src/host/model-usage.js`, weighted
+`cacheRead / (input + cacheRead + cacheWrite)` per task day), and `treeTotal` /
+`doneWhenCoverage` from the daily snapshots (`null` on days without a snapshot,
+a rate denominator, or model calls). `changes` lists the window's change
 markers newest first: plugin `version` rows and workspace `commit` rows from
 the `change_events` ledger (with the parsed task point number and the live task
 id/title when it still resolves), and `task_done` completions read live from

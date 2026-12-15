@@ -52,6 +52,7 @@ script because the DSH client loader fetches a single artifact per package.
 | `src/host/routes/work.js` | host | `GET /work`, `POST /work/session`, `GET /work/skills`, `GET /work/team`: task ⇄ work-conversation mapping, work directory, optional skills and agent-team reads |
 | `src/host/store/` | host | SQLite schema/migrations, task/tree writes, task-event trajectory, work-session mapping, brief persistence, context document, 08:00 scheduler |
 | `src/host/work.js` | host | The work directory (`DSH_GANTT_WORK_CWD`, documented default) a dedicated conversation runs in |
+| `src/host/model-usage.js` | host | Async incremental session-JSONL scanner (`model-usage-cache.json`) behind the timeline's `cacheHit.<model>` series |
 | `src/host/tracker/` | host | Task-tracker markdown parsers and importer |
 | `src/host/tree/` | host | Pure tree helpers: numbering, rollups, frontier/next, materialisation, context markdown |
 | `src/host/tree/chain.js` | host | Focus-chain rendering for the assistant tools (track root → focus, task detail) |

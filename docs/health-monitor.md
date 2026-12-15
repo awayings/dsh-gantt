@@ -145,6 +145,21 @@ rewritten and a host that was down all day simply has no row. Days without a
 rate denominator or snapshot read `null` and break the chart line instead of
 bridging the gap.
 
+**Tracked-model cache hit rates.** `cacheHit.go-cheap`, `cacheHit.go-pro`, and
+`cacheHit.fast` (`CACHE_HIT_MODELS` in `src/shared/model-usage.js`) report the
+share of billed prompt tokens served from the provider's KV cache on each task
+day: `sum(cacheReadTokens) / sum(inputTokens + cacheReadTokens + cacheWriteTokens)`.
+The numerator and denominator match DSH's own cache-hit display
+(`dsh-client-ui-chat` `billedInputTokens`). They are folded from durable
+`assistant/message` events in `<DSH_HOME>/sessions/*/*/session.vN.jsonl.zstd`
+by `src/host/model-usage.js`: an event's `source.model` wins over the session's
+latest `request/header` / `model/selection` route. Decompression runs on the
+libuv thread pool (`zlib.zstdDecompress`), and per-file rollups are cached by
+`(mtimeMs, size)` in `<DSH_HOME>/gantt/model-usage-cache.json` so steady-state
+reads only scan changed logs. A mid-write trailing frame, an unreadable log, or
+a missing `DSH_HOME` skips the file without failing the route; days with no
+calls for a tracked model read `null` and break that model's line.
+
 **Change markers.** Every host boot appends to the `change_events` ledger
 (`src/host/store/changes.js`): one `version` row stamped with the boot
 instant the first time a package version goes live, and one `commit` row per
@@ -158,8 +173,15 @@ The boot scan reads the plugin's own package directory, so a `link:` checkout
 deployment records commits while a tarball install records versions only —
 the commit markers need the git history beside the code.
 
-**Comparison.** Clicking a marker (or its ledger row) selects it; the row then
-shows the selected metric's mean over the seven days before the marker versus
-the marker day plus six after, with the movement highlighted. That is the
-read on "after this task/version went live, did the metric move" —
-observational, not causal.
+**Aggregation and comparison.** To keep busy release days legible, both the
+chart and the change ledger group markers into time buckets: one task day per
+bucket on a 30-day window, widening to consecutive 2–5 day spans when a 90/180-day
+axis would place marker centers closer than 18 px. Each bucket renders one dot
+on a single top lane, colored by priority `version` > `task_done` > `commit`,
+with the marker count inside when more than one change shares the bucket.
+Clicking a chart marker or a collapsed ledger row expands the bucket and selects
+it, showing the bucket's before/after means anchored on its latest day;
+expanding a row also lists every individual marker with its own timestamp,
+task link, session title, and individual before/after means. Each comparison is
+the selected metric's mean over the seven days before the marker day versus the
+marker day plus six after — observational, not causal.

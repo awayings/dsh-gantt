@@ -1,7 +1,9 @@
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SCHEMA_VERSION, STATUSES, todayIso } from '../../src/host/store.js'
 import { apply } from '../../src/host/index.js'
-import { ROUTES, bootPlugin, disposeAll, invoke } from '../helpers/host.js'
+import { ROUTES, bootPlugin, createContext, disposeAll, invoke } from '../helpers/host.js'
+import { makeTempDir, removeTempDir } from '../helpers/gantt.js'
 
 let boot
 
@@ -70,9 +72,9 @@ describe('route registration', () => {
       }
       apply(ctx)
       expect(injected).toEqual([['systemPrompt'], ['tools'], ['agents']])
-      // No agents service: the base registrations only — the notice drainer
-      // is simply absent.
-      expect(disposers).toHaveLength(5)
+      // No agents service: the base registrations plus the session-usage
+      // scanner — the notice drainer is simply absent.
+      expect(disposers).toHaveLength(6)
       disposeAll(disposers)
     } finally {
       if (saved === undefined) delete process.env.DSH_GANTT_DB
@@ -104,8 +106,8 @@ describe('route registration', () => {
       }
       apply(ctx)
       // One more effect than the no-agents case: the notice drainer's disposer.
-      expect(disposers).toHaveLength(6)
-      expect(typeof disposers[5]).toBe('function')
+      expect(disposers).toHaveLength(7)
+      expect(typeof disposers[6]).toBe('function')
       disposeAll(disposers)
     } finally {
       if (saved === undefined) delete process.env.DSH_GANTT_DB
@@ -167,10 +169,39 @@ describe('route registration', () => {
     }
   })
 
-  it('registers the store and scheduler disposers through ctx.effect', () => {
+  it('registers the store, scheduler, and model-usage disposers through ctx.effect', () => {
     const { disposers } = start()
-    expect(disposers).toHaveLength(2)
+    expect(disposers).toHaveLength(3)
     expect(disposers.every(dispose => typeof dispose === 'function')).toBe(true)
+  })
+
+  it('enables the session-usage scanner for a file-backed database', async () => {
+    const savedDb = process.env.DSH_GANTT_DB
+    const savedHome = process.env.DSH_HOME
+    const dir = makeTempDir('dsh-gantt-file-boot-')
+    process.env.DSH_HOME = dir
+    process.env.DSH_GANTT_DB = path.join(dir, 'gantt', 'tasks.db')
+    /** @type {(() => void)[]} */
+    let disposers = []
+    try {
+      const { ctx, routes, disposers: captured } = createContext()
+      disposers = captured
+      apply(ctx)
+      await vi.waitFor(() => {
+        expect(disposers.length).toBeGreaterThanOrEqual(3)
+      })
+      const response = await routes.get(ROUTES.timeline).fetch(new Request(`http://localhost${ROUTES.timeline}?days=1`))
+      const payload = await response.json()
+      expect(response.status).toBe(200)
+      expect(payload.series.metrics['cacheHit.go-cheap']).toEqual([null])
+    } finally {
+      disposeAll(disposers)
+      if (savedDb === undefined) delete process.env.DSH_GANTT_DB
+      else process.env.DSH_GANTT_DB = savedDb
+      if (savedHome === undefined) delete process.env.DSH_HOME
+      else process.env.DSH_HOME = savedHome
+      removeTempDir(dir)
+    }
   })
 })
 

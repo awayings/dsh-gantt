@@ -4,8 +4,10 @@
 // derived at read time in the task-day zone; nothing is written here.
 
 import { addDays, flattenTree, todayIso } from '../tree.js'
+import { CACHE_HIT_MODELS, cacheHitMetricKey } from '../../shared/model-usage.js'
 
 /** @typedef {import('./gantt.js').GanttStore} GanttStore */
+/** @typedef {import('../model-usage.js').DailyModelUsage} DailyModelUsage */
 
 /** Milliseconds in one day. */
 const DAY_MS = 86_400_000
@@ -78,7 +80,7 @@ function applyUsage(state, row) {
  * tree-quality series from the daily snapshots, and the change markers of the
  * window with their task-day keys and resolved task links.
  * @param {GanttStore} store
- * @param {{ days?: number, now?: Date }} [options]
+ * @param {{ days?: number, now?: Date, modelUsage?: DailyModelUsage }} [options]
  */
 export function healthTimeline(store, options = {}) {
   const now = options.now instanceof Date ? options.now : new Date()
@@ -111,6 +113,7 @@ export function healthTimeline(store, options = {}) {
   /** The axis is built from the map's keys, so the lookup always resolves.
    * @param {string} day */
   const stateOf = day => /** @type {ReturnType<typeof createDayState>} */ (states.get(day))
+  /** @type {Record<string, (number | null)[]>} */
   const metrics = {
     sessions: axis.map(day => stateOf(day).sessions.size),
     attempts: axis.map(day => stateOf(day).attempts),
@@ -124,6 +127,14 @@ export function healthTimeline(store, options = {}) {
     errors: axis.map(day => stateOf(day).errors),
     treeTotal: axis.map(day => numberOf(snapshots.get(day)?.total)),
     doneWhenCoverage: axis.map(day => numberOf(snapshots.get(day)?.doneWhenCoverage)),
+  }
+  const modelUsage = options.modelUsage ?? {}
+  for (const model of CACHE_HIT_MODELS) {
+    metrics[cacheHitMetricKey(model)] = axis.map((day) => {
+      const bucket = modelUsage[day]?.[model]
+      if (bucket === undefined) return null
+      return ratio(bucket.read, bucket.input + bucket.read + bucket.write)
+    })
   }
 
   /** The flattened tree, built only when a marker needs task links. */

@@ -5,6 +5,7 @@
 // conversation.
 
 import { GanttStore, resolveDatabasePath } from './store.js'
+import { createModelUsageScanner } from './model-usage.js'
 import { installPrompt } from './prompt.js'
 import { registerRoutes } from './routes/index.js'
 import { createSessionTitles } from './session-titles.js'
@@ -30,7 +31,8 @@ export const inject = ['connection']
  * @returns {void}
  */
 export function apply(ctx) {
-  const store = new GanttStore(resolveDatabasePath())
+  const databasePath = resolveDatabasePath()
+  const store = new GanttStore(databasePath)
   ctx.effect(() => () => store.close(), 'gantt: close SQLite database')
   ctx.effect(() => store.startScheduler(), 'gantt: recompute the daily brief at 08:00')
   // The boot records what just went live — the package version and the
@@ -39,8 +41,12 @@ export function apply(ctx) {
   // metadata records nothing and never blocks the boot.
   store.recordBuildProvenance()
   store.recordTreeSnapshot()
+  // Fold tracked-model prompt-cache usage from the durable session logs in the
+  // background; in-memory databases (unit harnesses) never touch host logs.
+  const modelUsage = createModelUsageScanner(databasePath === ':memory:' ? { sessionsRoot: null } : {})
+  ctx.effect(() => modelUsage.start(), 'gantt: scan session model usage')
   const titles = createSessionTitles(name => (typeof ctx.get === 'function' ? ctx.get(name) : undefined))
-  registerRoutes(ctx, store, titles)
+  registerRoutes(ctx, store, titles, modelUsage)
   // The prompt and tools services may mount after this plugin, so wait for them
   // explicitly. Unit harnesses and headless profiles have no inject seam; they
   // register against whatever the context already exposes.
