@@ -145,6 +145,23 @@ rewritten and a host that was down all day simply has no row. Days without a
 rate denominator or snapshot read `null` and break the chart line instead of
 bridging the gap.
 
+**Historical backfill.** Rows for days before the ledgers existed are appended
+with `pnpm run backfill:timeline`: by default it runs against a temporary
+snapshot of the database, and `--write` appends to the live one (`--db`,
+`--sessions`, and `--tracker` override the defaults). It only appends —
+deterministic `backfill:<hash>` ids plus `INSERT OR IGNORE` leave live rows and
+already-snapshotted days untouched, and reconstructed `tree` / `meta` payloads
+carry `backfilled: true`. Usage rows come from pairing every `gantt_*` call and
+result in `<DSH_HOME>/sessions/*/*/session.vN.jsonl.zstd` and mapping
+`gantt_context` reads (overview / focus / drilldown / suggest / cached / error)
+and `gantt_update_task` `moveTo` corrections with the live metric semantics.
+Snapshots for each missing task day are rebuilt from the tracker's committed
+`TREE.md` versions on or before that day (limited to refs already imported into
+`tasks` by then) plus manual tasks created by then. It does not invent
+landing-classifier results (`classify` / `resolve`) for days before that
+classifier existed, and a deleted manual task leaves no trace, so those days
+keep whatever the sources can prove.
+
 **Tracked-model cache hit rates.** `cacheHit.go-cheap`, `cacheHit.go-pro`, and
 `cacheHit.fast` (`CACHE_HIT_MODELS` in `src/shared/model-usage.js`) report the
 share of billed prompt tokens served from the provider's KV cache on each task

@@ -37,6 +37,7 @@
     "coverage": "vitest run --project host --project client --coverage",
     "landing": "node scripts/landing-report.mjs",
     "landing:fixture": "node scripts/export-landing-fixture.mjs",
+    "backfill:timeline": "node scripts/backfill-timeline.mjs",
     "e2e": "node scripts/build-client.mjs && vitest run --project e2e",
     "mcp": "node bin/gantt-mcp.js",
     "static": "pnpm run lint && pnpm run typecheck",
