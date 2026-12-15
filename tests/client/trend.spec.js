@@ -12,6 +12,7 @@ import {
   mouseEvent,
   q,
   qa,
+  setField,
   setupApp,
   text,
   unmountAll,
@@ -21,10 +22,11 @@ import {
   bucketChanges,
   deltaAround,
   formatChars,
+  latestPoint,
   metricText,
   meanOf,
-  sparkSegments,
   valueSegments,
+  windowSummary,
   yDomain,
 } from '../../src/client/pages/trend.js'
 
@@ -208,11 +210,15 @@ describe('trend chart helpers', () => {
     expect(deltaAround(['2026-12-14', '2026-12-15'], [2, 4], '2026-12-16')).toBeNull()
   })
 
-  it('draws sparkline polylines scaled to the mini viewport', () => {
-    const segments = sparkSegments([1, 2, null, 4])
-    expect(segments).toEqual(['1.0,18.8 40.3,13.5', '119.0,3.0'])
-    expect(sparkSegments([])).toEqual([])
-    expect(sparkSegments([5])).toEqual(['1.0,3.0'])
+  it('finds the latest defined point and the window headline of one series', () => {
+    expect(latestPoint([1, 2, null, 4])).toEqual({ value: 4, index: 3 })
+    expect(latestPoint([null, 3, null])).toEqual({ value: 3, index: 1 })
+    expect(latestPoint([null, null])).toBeNull()
+    expect(latestPoint([])).toBeNull()
+    expect(windowSummary([1, 2, null, 4], 'count')).toEqual({ value: 7, hint: 'total' })
+    expect(windowSummary([0.5, null, 1], 'percent')).toEqual({ value: 0.75, hint: 'mean' })
+    expect(windowSummary([1000, 2000], 'chars')).toEqual({ value: 1500, hint: 'mean' })
+    expect(windowSummary([null, null], 'count')).toBeNull()
   })
 
   it('computes axis spacing for single-day and multi-day windows', () => {
@@ -263,35 +269,43 @@ describe('trend chart helpers', () => {
 })
 
 describe('trend page rendering', () => {
-  it('renders twenty-four metric cards including cache hit and memory-replacement metrics', async () => {
+  it('renders the metric list on the left with current values and the chart on the right', async () => {
     const { view } = await renderTrend()
     expect(text(view.container, '.gantt-title')).toBe('Metric timeline')
-    const cards = qa(view.container, '[data-section="metrics"] .health-card')
-    expect(cards).toHaveLength(24)
-    expect(text(cards[0], '.health-card-label')).toBe('go-cheap cache hit')
-    expect(text(cards[0], '.health-card-hint')).toBe('window mean')
-    expect(text(cards[0], '.health-card-value')).toBe('96.0%')
-    expect(text(cards[1], '.health-card-label')).toBe('go-pro cache hit')
-    expect(text(cards[2], '.health-card-label')).toBe('fast cache hit')
-    // Memory-replacement cards: percent means, count total, and compact chars means.
-    expect(text(cards[13], '.health-card-label')).toBe('Recall fallback rate')
-    expect(text(cards[13], '.health-card-value')).toBe('7.2%')
-    expect(text(cards[13], '.health-card-hint')).toBe('window mean')
-    expect(text(cards[14], '.health-card-label')).toBe('Completion evidence rate')
-    expect(text(cards[14], '.health-card-value')).toBe('91.1%')
-    expect(text(cards[15], '.health-card-label')).toBe('Missed follow-up tasks')
-    expect(text(cards[15], '.health-card-value')).toBe('4')
-    expect(text(cards[15], '.health-card-hint')).toBe('window total')
-    expect(text(cards[16], '.health-card-label')).toBe('Context chars P50')
-    expect(text(cards[16], '.health-card-value')).toBe('1.3k')
-    expect(text(cards[16], '.health-card-hint')).toBe('window mean')
-    // The attempts card is selected by default; its headline is the window total.
-    const selected = q(view.container, '[data-section="metrics"] .health-card[data-selected="true"]')
+    const layout = q(view.container, '.trend-layout')
+    expect(layout.children).toHaveLength(2)
+    const sidebar = layout.children[0]
+    expect(sidebar.className).toContain('trend-sidebar')
+    expect(sidebar.getAttribute('data-section')).toBe('metrics')
+    expect(sidebar.tagName).toBe('ASIDE')
+    const main = layout.children[1]
+    expect(main.className).toContain('trend-main')
+    expect(q(main, '[data-section="chart"]')).not.toBeNull()
+    expect(q(main, '[data-section="changes"]')).not.toBeNull()
+
+    const metricRows = qa(sidebar, '.trend-metric')
+    expect(metricRows).toHaveLength(24)
+    expect(text(metricRows[0], '.trend-metric-label')).toBe('go-cheap cache hit')
+    expect(text(metricRows[0], '.trend-metric-value')).toBe('96.0%')
+    expect(text(metricRows[1], '.trend-metric-label')).toBe('go-pro cache hit')
+    expect(text(metricRows[2], '.trend-metric-label')).toBe('fast cache hit')
+    // Memory-replacement rows: percent, count, and compact character current values.
+    expect(text(metricRows[13], '.trend-metric-label')).toBe('Recall fallback rate')
+    expect(text(metricRows[13], '.trend-metric-value')).toBe('0.0%')
+    expect(text(metricRows[14], '.trend-metric-label')).toBe('Completion evidence rate')
+    expect(text(metricRows[14], '.trend-metric-value')).toBe('100.0%')
+    expect(text(metricRows[15], '.trend-metric-label')).toBe('Missed follow-up tasks')
+    expect(text(metricRows[15], '.trend-metric-value')).toBe('0')
+    expect(text(metricRows[16], '.trend-metric-label')).toBe('Context chars P50')
+    expect(text(metricRows[16], '.trend-metric-value')).toBe('1.2k')
+    // The attempts row is selected by default; its latest day is December 15.
+    const selected = q(sidebar, '.trend-metric[data-selected="true"]')
     expect(selected.getAttribute('data-metric')).toBe('attempts')
-    expect(text(selected, '.health-card-value')).toBe('20')
-    expect(text(selected, '.health-card-hint')).toBe('window total')
-    // Series with gaps break into extra polyline segments.
-    expect(qa(view.container, '.trend-card-spark polyline').length).toBeGreaterThanOrEqual(24)
+    expect(text(selected, '.trend-metric-value')).toBe('2')
+    expect(selected.getAttribute('title')).toBe('Current · 2026-12-15')
+    expect(text(view.container, '[data-section="chart"] .trend-current-value')).toBe('2')
+    expect(text(view.container, '[data-section="chart"] .trend-current-day')).toBe('2026-12-15')
+    expect(text(view.container, '[data-section="chart"] .trend-current-window')).toBe('window total: 20')
     // Same-day version + commit aggregate into one dot with a count badge.
     const chart = q(view.container, '.trend-chart')
     expect(qa(chart, 'polyline.trend-line')).toHaveLength(1)
@@ -313,9 +327,49 @@ describe('trend page rendering', () => {
     expect(qa(view.container, '.trend-change-item')).toHaveLength(0)
   })
 
+  it('filters the metric list by label or key and keeps the chart', async () => {
+    const { view } = await renderTrend()
+    const input = q(view.container, '.trend-search')
+    expect(input.getAttribute('type')).toBe('search')
+    expect(input.getAttribute('placeholder')).toBe('Search metrics…')
+    setField(input, 'chars')
+    await flush()
+    const chars = qa(view.container, '[data-section="metrics"] .trend-metric')
+    expect(chars.map(row => row.getAttribute('data-metric'))).toEqual([
+      'contextCharsP50',
+      'contextCharsP95',
+      'focusCharsP50',
+      'focusCharsP95',
+      'drilldownCharsP50',
+      'drilldownCharsP95',
+    ])
+    // Selecting a filtered metric still switches the right-hand chart.
+    click(q(view.container, '.trend-metric[data-metric="focusCharsP50"]'))
+    await flush()
+    expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Focus chars P50')
+    expect(text(view.container, '[data-section="chart"] .trend-current-value')).toBe('1k')
+    // Label search is case-insensitive; key-only search matches too.
+    setField(input, 'CACHE HIT')
+    await flush()
+    expect(qa(view.container, '[data-section="metrics"] .trend-metric')).toHaveLength(3)
+    setField(input, 'recallfallback')
+    await flush()
+    const recall = qa(view.container, '[data-section="metrics"] .trend-metric')
+    expect(recall).toHaveLength(1)
+    expect(recall[0].getAttribute('data-metric')).toBe('recallFallbackRate')
+    setField(input, 'nonexistent')
+    await flush()
+    expect(qa(view.container, '[data-section="metrics"] .trend-metric')).toHaveLength(0)
+    expect(text(view.container, '[data-section="metrics"] .health-empty')).toBe('No matching metrics')
+    expect(q(view.container, '[data-section="chart"] .trend-chart')).not.toBeNull()
+    setField(input, '  ')
+    await flush()
+    expect(qa(view.container, '[data-section="metrics"] .trend-metric')).toHaveLength(24)
+  })
+
   it('plots a model cache hit rate card on the full percentage scale', async () => {
     const { view } = await renderTrend()
-    click(q(view.container, '.health-card[data-metric="cacheHit.go-cheap"]'))
+    click(q(view.container, '.trend-metric[data-metric="cacheHit.go-cheap"]'))
     await flush()
     expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('go-cheap cache hit')
     const chart = q(view.container, '.trend-chart')
@@ -326,7 +380,7 @@ describe('trend page rendering', () => {
 
   it('plots memory-replacement metrics with compact character axes and deltas', async () => {
     const { view } = await renderTrend()
-    click(q(view.container, '.health-card[data-metric="focusCharsP50"]'))
+    click(q(view.container, '.trend-metric[data-metric="focusCharsP50"]'))
     await flush()
     expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Focus chars P50')
     const chart = q(view.container, '.trend-chart')
@@ -338,7 +392,7 @@ describe('trend page rendering', () => {
     const head = q(view.container, '.trend-bucket-head')
     expect(text(head, '.trend-change-delta')).toContain('k')
 
-    click(q(view.container, '.health-card[data-metric="recallFallbackRate"]'))
+    click(q(view.container, '.trend-metric[data-metric="recallFallbackRate"]'))
     await flush()
     expect(text(view.container, '[data-section="chart"] .health-section-title')).toBe('Recall fallback rate')
     expect(qa(q(view.container, '.trend-chart'), 'polyline.trend-line')).toHaveLength(2)
@@ -538,19 +592,21 @@ describe('trend page rendering', () => {
     })
     const { view } = await renderTrend({ [`${TIMELINE}?days=90`]: () => jsonResponse(empty) })
     expect(text(view.container, '[data-section="changes"] .health-empty')).toBe('No version, commit, or task completion recorded in this window.')
-    const cards = qa(view.container, '[data-section="metrics"] .health-card')
+    const rows = qa(view.container, '[data-section="metrics"] .trend-metric')
     // Count metrics read zero (a real day with no events); only rates and
     // missing snapshots show the em dash.
-    expect(text(cards[0], '.health-card-value')).toBe('—')
-    expect(text(cards[3], '.health-card-value')).toBe('0')
-    expect(text(cards[4], '.health-card-value')).toBe('—')
-    expect(text(cards[13], '.health-card-value')).toBe('—')
-    expect(text(cards[14], '.health-card-value')).toBe('—')
-    expect(text(cards[15], '.health-card-value')).toBe('0')
-    expect(text(cards[16], '.health-card-value')).toBe('—')
-    expect(q(cards[16], '.trend-card-spark')).toBeNull()
-    expect(text(cards[22], '.health-card-value')).toBe('—')
-    expect(q(cards[22], '.trend-card-spark')).toBeNull()
+    expect(text(rows[0], '.trend-metric-value')).toBe('—')
+    expect(text(rows[3], '.trend-metric-value')).toBe('0')
+    expect(text(rows[4], '.trend-metric-value')).toBe('—')
+    expect(text(rows[13], '.trend-metric-value')).toBe('—')
+    expect(text(rows[14], '.trend-metric-value')).toBe('—')
+    expect(text(rows[15], '.trend-metric-value')).toBe('0')
+    expect(text(rows[16], '.trend-metric-value')).toBe('—')
+    expect(rows[16].querySelector('.trend-metric-value').getAttribute('data-empty')).toBe('true')
+    expect(text(rows[22], '.trend-metric-value')).toBe('—')
+    expect(rows[22].querySelector('.trend-metric-value').getAttribute('data-empty')).toBe('true')
+    expect(text(view.container, '[data-section="chart"] .trend-current-value')).toBe('0')
+    expect(q(view.container, '[data-section="chart"] .trend-current-window')).not.toBeNull()
     // The selected attempts series is defined (all zero), so one flat line.
     expect(qa(q(view.container, '.trend-chart'), 'polyline.trend-line')).toHaveLength(1)
     expect(qa(view.container, '.trend-marker-dot')).toHaveLength(0)

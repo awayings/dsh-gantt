@@ -27,30 +27,40 @@ const TOOLTIP_PREVIEW = 6
 
 /** @typedef {'count' | 'percent' | 'chars'} MetricKind */
 
-/** The curated per-day metrics; `kind` picks the card and delta formats. */
+/**
+ * One curated metric entry.
+ * @param {string} key
+ * @param {MetricKind} kind
+ * @returns {{ key: string, kind: MetricKind }}
+ */
+function metric(key, kind) {
+  return { key, kind }
+}
+
+/** The curated per-day metrics; `kind` picks the value and delta formats. */
 const METRICS = [
-  ...CACHE_HIT_MODELS.map(model => ({ key: cacheHitMetricKey(model), kind: /** @type {MetricKind} */ ('percent') })),
-  { key: 'attempts', kind: 'count' },
-  { key: 'uniqueRate', kind: 'percent' },
-  { key: 'multiRate', kind: 'percent' },
-  { key: 'resolves', kind: 'count' },
-  { key: 'corrections', kind: 'count' },
-  { key: 'sessions', kind: 'count' },
-  { key: 'calls', kind: 'count' },
-  { key: 'focus', kind: 'count' },
-  { key: 'drilldown', kind: 'count' },
-  { key: 'errors', kind: 'count' },
-  { key: 'recallFallbackRate', kind: 'percent' },
-  { key: 'completionEvidenceRate', kind: 'percent' },
-  { key: 'missedFollowups', kind: 'count' },
-  { key: 'contextCharsP50', kind: 'chars' },
-  { key: 'contextCharsP95', kind: 'chars' },
-  { key: 'focusCharsP50', kind: 'chars' },
-  { key: 'focusCharsP95', kind: 'chars' },
-  { key: 'drilldownCharsP50', kind: 'chars' },
-  { key: 'drilldownCharsP95', kind: 'chars' },
-  { key: 'treeTotal', kind: 'count' },
-  { key: 'doneWhenCoverage', kind: 'percent' },
+  ...CACHE_HIT_MODELS.map(model => metric(cacheHitMetricKey(model), 'percent')),
+  metric('attempts', 'count'),
+  metric('uniqueRate', 'percent'),
+  metric('multiRate', 'percent'),
+  metric('resolves', 'count'),
+  metric('corrections', 'count'),
+  metric('sessions', 'count'),
+  metric('calls', 'count'),
+  metric('focus', 'count'),
+  metric('drilldown', 'count'),
+  metric('errors', 'count'),
+  metric('recallFallbackRate', 'percent'),
+  metric('completionEvidenceRate', 'percent'),
+  metric('missedFollowups', 'count'),
+  metric('contextCharsP50', 'chars'),
+  metric('contextCharsP95', 'chars'),
+  metric('focusCharsP50', 'chars'),
+  metric('focusCharsP95', 'chars'),
+  metric('drilldownCharsP50', 'chars'),
+  metric('drilldownCharsP95', 'chars'),
+  metric('treeTotal', 'count'),
+  metric('doneWhenCoverage', 'percent'),
 ]
 
 /**
@@ -74,6 +84,36 @@ export function metricText(value, kind) {
   if (kind === 'chars') return formatChars(value)
   const rounded = Math.round(value * 10) / 10
   return String(rounded)
+}
+
+/**
+ * Latest defined point of one series, or null when the window has no value.
+ * @param {(number | null)[]} values
+ * @returns {{ value: number, index: number } | null}
+ */
+export function latestPoint(values) {
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    const value = values[index]
+    if (typeof value === 'number') return { value, index }
+  }
+  return null
+}
+
+/**
+ * Window headline of one series: the mean for rates and sizes, the total for
+ * counts, matching how each metric is read across the window.
+ * @param {(number | null)[]} values
+ * @param {MetricKind} kind
+ * @returns {{ value: number, hint: 'mean' | 'total' } | null}
+ */
+export function windowSummary(values, kind) {
+  const numeric = values.filter(value => typeof value === 'number')
+  if (numeric.length === 0) return null
+  const total = numeric.reduce((left, right) => left + right, 0)
+  if (kind === 'percent' || kind === 'chars') {
+    return { value: total / numeric.length, hint: 'mean' }
+  }
+  return { value: Math.round(total * 10) / 10, hint: 'total' }
 }
 
 /**
@@ -208,6 +248,7 @@ export function TrendPage({ ctx }) {
   const { locale, t } = useLocale(ctx)
   const [days, setDays] = useState(90)
   const [metric, setMetric] = useState('attempts')
+  const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(null)
   const [expanded, setExpanded] = useState(() => new Set())
   const { status, data, error, refresh } = useTimelineData(days)
@@ -236,6 +277,14 @@ export function TrendPage({ ctx }) {
   const axis = report.series.days
   const activeMetric = METRICS.find(entry => entry.key === metric)
   const values = report.series.metrics[activeMetric.key] ?? []
+  const current = latestPoint(values)
+  const summary = windowSummary(values, activeMetric.kind)
+  const needle = query.trim().toLowerCase()
+  const visibleMetrics = METRICS.filter((entry) => {
+    if (needle === '') return true
+    return entry.key.toLowerCase().includes(needle)
+      || t(`trend.metric.${entry.key}`).toLowerCase().includes(needle)
+  })
   const changes = report.changes
   const buckets = bucketChanges(changes, axis, axisStep(axis.length))
   const selectedBucket = buckets.find(bucket => bucket.key === selected
@@ -286,26 +335,64 @@ export function TrendPage({ ctx }) {
       h('button', { className: 'gantt-btn', type: 'button', onClick: refresh }, t('trend.refresh')),
     ),
   )
-  const cards = h('section', { className: 'health-section', 'data-section': 'metrics' },
+  const metricsList = h('aside', { className: 'trend-sidebar', 'data-section': 'metrics' },
     h('div', { className: 'health-section-head' },
       h('h2', { className: 'health-section-title' }, t('trend.metrics.title')),
       h('span', { className: 'health-section-note' }, t('trend.metrics.note')),
     ),
-    h('div', { className: 'health-cards' },
-      ...METRICS.map(entry => h(MetricCard, {
-        key: entry.key,
-        entry,
-        values: report.series.metrics[entry.key] ?? [],
-        selected: activeMetric.key === entry.key,
-        onSelect: () => setMetric(entry.key),
-        t,
+    h('input', {
+      className: 'gantt-input trend-search',
+      type: 'search',
+      value: query,
+      placeholder: t('trend.search.placeholder'),
+      'aria-label': t('trend.search.label'),
+      onChange: event => setQuery(event.target.value),
+    }),
+    visibleMetrics.length === 0
+      ? h('div', { className: 'health-empty' }, t('trend.search.empty'))
+      : h('div', {
+        className: 'trend-metric-list',
+        role: 'listbox',
+        'aria-label': t('trend.metrics.title'),
+      }, ...visibleMetrics.map((entry) => {
+        const entryValues = report.series.metrics[entry.key] ?? []
+        const latest = latestPoint(entryValues)
+        const active = activeMetric.key === entry.key
+        return h('button', {
+          key: entry.key,
+          type: 'button',
+          role: 'option',
+          className: 'trend-metric',
+          'data-metric': entry.key,
+          'data-selected': active,
+          'aria-selected': active,
+          title: latest === null ? undefined : `${t('trend.current')} · ${axis[latest.index]}`,
+          onClick: () => setMetric(entry.key),
+        },
+        h('span', { className: 'trend-metric-label' }, t(`trend.metric.${entry.key}`)),
+        h('strong', {
+          className: 'trend-metric-value',
+          'data-empty': latest === null,
+        }, metricText(latest?.value ?? null, entry.kind)),
+        )
       })),
-    ),
   )
   const chart = h('section', { className: 'health-section', 'data-section': 'chart' },
     h('div', { className: 'health-section-head' },
       h('h2', { className: 'health-section-title' }, t(`trend.metric.${activeMetric.key}`)),
       h('span', { className: 'health-section-note' }, t('trend.chart.note')),
+    ),
+    h('div', { className: 'trend-current-row' },
+      h('div', { className: 'trend-current' },
+        h('span', { className: 'trend-current-label' }, t('trend.current')),
+        h('strong', { className: 'trend-current-value' },
+          current === null ? '—' : metricText(current.value, activeMetric.kind)),
+        current === null ? null : h('span', { className: 'trend-current-day' }, axis[current.index]),
+      ),
+      summary === null
+        ? null
+        : h('span', { className: 'trend-current-window' },
+          `${t(summary.hint === 'mean' ? 'trend.card.mean' : 'trend.card.total')}: ${metricText(summary.value, activeMetric.kind)}`),
     ),
     h('div', { className: 'trend-chart-wrap' },
       h(Chart, {
@@ -360,68 +447,15 @@ export function TrendPage({ ctx }) {
         h('span', null, `${t('trend.generated')}: ${formatDateTime(report.generatedAt, locale)}`),
         h('span', { className: 'trend-auto-refresh' }, t('trend.autoRefresh').replace('{seconds}', String(TIMELINE_REFRESH_MS / 1000))),
       ),
-      cards,
-      chart,
-      changesSection,
+      h('div', { className: 'trend-layout' },
+        metricsList,
+        h('div', { className: 'trend-main' },
+          chart,
+          changesSection,
+        ),
+      ),
     ),
   )
-}
-
-/**
- * One metric card: the window headline plus a per-day sparkline.
- * @param {{ entry: { key: string, kind: MetricKind }, values: (number | null)[],
- *   selected: boolean, onSelect: () => void, t: (key: string) => string }} props
- */
-function MetricCard({ entry, values, selected, onSelect, t }) {
-  const numeric = values.filter(value => typeof value === 'number')
-  let headline = '—'
-  let hint = ''
-  if (numeric.length > 0) {
-    if (entry.kind === 'percent' || entry.kind === 'chars') {
-      headline = metricText(numeric.reduce((left, right) => left + right, 0) / numeric.length, entry.kind)
-      hint = t('trend.card.mean')
-    } else {
-      headline = String(Math.round(numeric.reduce((left, right) => left + right, 0) * 10) / 10)
-      hint = t('trend.card.total')
-    }
-  }
-  return h('button', {
-    type: 'button',
-    className: 'health-card',
-    'data-metric': entry.key,
-    'data-selected': selected,
-    onClick: onSelect,
-  },
-  h('span', { className: 'health-card-label' }, t(`trend.metric.${entry.key}`)),
-  h('strong', { className: 'health-card-value' }, headline),
-  numeric.length > 0 ? h('svg', {
-    className: 'trend-card-spark',
-    viewBox: '0 0 120 26',
-    preserveAspectRatio: 'none',
-    'aria-hidden': 'true',
-  }, ...sparkSegments(values).map((segment, index) => h('polyline', {
-    key: index,
-    className: 'trend-spark-line',
-    points: segment,
-  }))) : null,
-  h('span', { className: 'health-card-hint' }, hint),
-  )
-}
-
-/**
- * Sparkline polylines for one card, in the 120x26 mini viewport.
- * @param {(number | null)[]} values
- */
-export function sparkSegments(values) {
-  const numeric = values.filter(value => typeof value === 'number')
-  const max = numeric.length === 0 ? 0 : Math.max(...numeric)
-  const top = max === 0 ? 1 : max
-  const width = values.length <= 1 ? 0 : 118 / (values.length - 1)
-  return valueSegments(values).map(segment => segment.map(([index, value]) => {
-    const x = 1 + index * width
-    const y = 24 - 21 * (value / top)
-    return `${x.toFixed(1)},${y.toFixed(1)}`
-  }).join(' '))
 }
 
 /**

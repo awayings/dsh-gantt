@@ -133,6 +133,10 @@ deliberately explicit and shown with the values that triggered them:
 The **Trends** page (`/api/gantt/health/timeline`, sidebar id `trend`) is the
 longitudinal view of the same metrics: one value per task-day over a 30/90/180
 day window, with the change markers that explain the movements overlaid.
+The metric list is a searchable column on the left, each row showing that
+metric's latest non-empty value; the selected metric's chart, current value,
+and window headline sit on the right, with the change ledger below the chart.
+A narrow container stacks the two columns.
 
 **Series.** The usage metrics are derived at read time from `usage_events`
 bucketed by task day, with the same semantics as the report above (write
