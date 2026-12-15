@@ -1417,7 +1417,7 @@ Read the task context for the calling conversation.
 
 | | |
 | --- | --- |
-| Parameters | `full?` (force a full re-read), `id?` (drill-down parent: internal id, `ref`, or dotted number) |
+| Parameters | `full?` (force a full re-read), `id?` (drill-down parent: internal id, `ref`, or dotted number), `for?` (one-line title: in a no-focus conversation, append the landing advice to the overview) |
 | Returns | `{ ok: true, markdown: string }` |
 
 The conversation id comes from the tool execution context, not from an
@@ -1436,7 +1436,10 @@ suffix naming the blocking task of a blocked row, drillable rows marked
 renders the one level below that parent instead, so the model can walk the tree
 down level by level. A drill
 read always renders fresh — the unchanged-since-last-read shortcut only covers
-the default context.
+the default context. The focus state itself never needs probing: the system
+prompt carries the injected `甘特图聚焦上下文` block exactly when the
+conversation has a focus, and a no-focus conversation with new work opens with
+`gantt_suggest_landing` (decision plus overview in one call) instead.
 
 ### `gantt_decompose`
 
@@ -1573,7 +1576,10 @@ Returns `{ ok: true, markdown: string }`: the decision (near-duplicate /
 child / sibling / scattered-line / orphan / ambiguous), the suggested container
 with its label and reason, and when the landing is not decisive the same
 candidate lines a refused write would show. `gantt_context` with `for` =
-title appends the same block to the no-focus overview.
+title appends the same block to the no-focus overview. When the calling
+conversation has no focus, the answer also appends the one-level whole-tree
+overview, so a no-focus opening is one call: decision, advice, and tree shape
+together, with no discovery pull before it.
 
 The tools are registered globally on the host, but the context they read is
 per conversation: the focus row keyed by the conversation id is what
@@ -1586,13 +1592,15 @@ calls over SQLite, not shell or filesystem work.
 When the host has the optional `systemPrompt` service, the plugin contributes two
 prompt pieces so a conversation knows how to advance tasks without being asked:
 
-- a **static section** named `gantt:protocol` at order `700`, describing the
-  work mode protocol: the conversation is the focused task's content-dedicated
-  main conversation, and every round must close with exactly one of
-  `gantt_track` (no task write), `gantt_update_task` (advanced/completed/
-  blocked), `gantt_decompose` (new subtasks), or `gantt_create_task` (a new
-  sibling); a text-only round ending is not allowed. Provenance is recorded
-  automatically;
+- a **static section** named `gantt:protocol` at order `700`, carrying the
+  two flow policies: a no-focus conversation with new work opens with one
+  `gantt_suggest_landing` call (landing decision plus the first-level
+  overview; the focus state is read off the injected block, never probed),
+  and a conversation with a focus (or task mapping) closes every round with
+  exactly one of `gantt_track` (no task write), `gantt_update_task`
+  (advanced/completed/blocked), `gantt_decompose` (new subtasks), or
+  `gantt_create_task` (a new sibling); a text-only round ending is not
+  allowed. Provenance is recorded automatically;
 - a **dynamic runtime context** named `gantt:focus` at order `530`, emitted only
   when the conversation has a focused task. It carries the focused task's
   ancestor chain (ref, title, kind, status, `doneWhen`), the focus detail

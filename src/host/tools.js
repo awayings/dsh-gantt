@@ -578,7 +578,7 @@ export function toolDefinitions(store, titles = null) {
   return [
     {
       name: TOOL_NAMES.context,
-      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹；未聚焦时只回第一层概览（每条支线连同子任务数与进行中/逾期统计），需要细节时传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可。未聚焦且准备建新任务时，可传 for=一句话标题，会在概览后附上全树落点建议（写之前先看程序判定）。拆解任务或回答任务问题前先调用它。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。',
+      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。拆解任务或回答任务问题前，提示中的材料不够时再调用。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -839,7 +839,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.suggestLanding,
-      description: '预判一块新工作在任务树上的落点（只读，不写入）：传一句话标题（可加 doneWhen/description），返回全树判定——唯一时给出建议父容器与理由，并列时给出 ≤3 个候选（各自标明作为子任务还是同级），全树无覆盖时说明无强归属。无聚焦会话建任务前可先看它；直接调 gantt_create_task 不传 parent/id 也会走同一判定并自动落账。',
+      description: '预判一块新工作在任务树上的落点（只读，不写入）：传一句话标题（可加 doneWhen/description），返回全树判定——唯一时给出建议父容器与理由，并列时给出 ≤3 个候选（各自标明作为子任务还是同级），全树无覆盖时说明无强归属。无聚焦会话把它当开场第一步：返回附第一层概览（等价 gantt_context 的无聚焦概览），一次调用同时拿到判定与树概览；判定唯一可直接 gantt_create_task / gantt_capture 落账（同一判定自动写入），拿不准按候选带 parent/id 重调。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -868,6 +868,13 @@ export function toolDefinitions(store, titles = null) {
         })
         noteClassification(store, exec, TOOL_NAMES.suggestLanding, 'suggest', title, decision)
         const lines = [`# 落点建议（${title}）`, ...landingAdviceLines(store, decision)]
+        // A no-focus conversation reads the first level here as well: one
+        // call answers both where the work lands and what the tree looks
+        // like, so the discovery overview pull leaves the health counts.
+        const sessionId = sessionIdOf(exec)
+        if (sessionId !== '' && store.focusOf(sessionId) === null) {
+          lines.push('', store.treeOverview().markdown)
+        }
         return { ok: true, markdown: lines.join('\n') }
       },
     },

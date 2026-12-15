@@ -771,6 +771,25 @@ describe('landing support through the assistant tools', () => {
     expect(value.markdown).toContain('- ① ')
   })
 
+  it('appends the first-level overview to the advice when the caller has no focus', async () => {
+    focusTask()
+    const suggest = tool(toolDefinitions(store), TOOL_NAMES.suggestLanding)
+    const noFocus = { agent: { session: { id: 'session-b' } } }
+    const advice = /** @type {any} */ (await suggest.execute({ title: 'collect report' }, noFocus))
+    expect(advice.markdown).toContain('# 落点建议（collect report）')
+    expect(advice.markdown).toContain('无法唯一判定')
+    expect(advice.markdown).toContain('任务树概览（1 条支线 · 第一层）')
+    expect(advice.markdown).toContain('Content platform')
+    const focused = /** @type {any} */ (await suggest.execute(
+      { title: 'collect report' },
+      { agent: { session: { id: 'session-a' } } },
+    ))
+    expect(focused.markdown).toContain('# 落点建议（collect report）')
+    expect(focused.markdown).not.toContain('任务树概览')
+    const manual = /** @type {any} */ (await suggest.execute({ title: 'collect report' }, {}))
+    expect(manual.markdown).not.toContain('任务树概览')
+  })
+
   it('marks a suggested-but-unconfirmed landing and weak tracks in the advice', async () => {
     const { task, node } = focusTask()
     store.update(task.id, { status: 'done' })

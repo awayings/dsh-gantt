@@ -61,14 +61,17 @@ LLM.
   the named container — the correction path when a landing (or a human)
   turns out wrong. The message reports both labels, `1.1.1 → 2.1`.
 - `gantt_suggest_landing`: read-only; the same decision rendered as advice.
-  `gantt_context` accepts `for: "title"` in a no-focus conversation and
-  appends the same block to the overview.
+  A no-focus conversation also gets the first-level overview in the same
+  answer, so the opening costs one call and the discovery pull disappears
+  from the health counts. `gantt_context` accepts `for: "title"` in a
+  no-focus conversation and appends the same block to the overview.
 - MCP: `suggest_landing` (read-only decision), `update_task` takes
   `parentId` for the move; the worker guide and instructions name them.
-- The no-focus write path and the correction exit live in the tool
+- The no-focus opening and the round-closing policy both live in
+  `PROTOCOL_SECTION` (the focus state is read off the injected block, never
+  probed); the write path and the correction exit live in the tool
   descriptions (`gantt_create_task`, `gantt_capture`, `gantt_track`,
-  `gantt_update_task`); `PROTOCOL_SECTION` stays scoped to focused sessions
-  and keeps only the round-closing policy.
+  `gantt_update_task`).
 
 ## Calibration: the numbers and the gate
 

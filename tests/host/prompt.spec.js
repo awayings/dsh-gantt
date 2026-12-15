@@ -65,12 +65,23 @@ describe('focused task prompt context', () => {
 describe('task protocol section', () => {
   it('makes one Gantt write call close a focused round', () => {
     expect(PROTOCOL_SECTION).toContain('## 甘特图任务协议')
-    expect(PROTOCOL_SECTION).toContain('gantt_context')
     expect(PROTOCOL_SECTION).toContain('必须以一次甘特写工具调用落账')
     expect(PROTOCOL_SECTION).toContain('不能只回文字结束')
     for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task']) {
       expect(PROTOCOL_SECTION).toContain(tool)
     }
+  })
+
+  it('routes a no-focus opening through one suggest call, never a probe', () => {
+    expect(PROTOCOL_SECTION).toContain('聚焦免探测')
+    expect(PROTOCOL_SECTION).toContain('甘特图聚焦上下文')
+    expect(PROTOCOL_SECTION).toContain('无聚焦新工作')
+    expect(PROTOCOL_SECTION).toContain('`gantt_suggest_landing`')
+    expect(PROTOCOL_SECTION).toContain('附第一层概览')
+    expect(PROTOCOL_SECTION).toContain('重调一次')
+    // The protocol no longer routes anything through gantt_context: the
+    // opening rides the suggest call and the focus state rides the prompt.
+    expect(PROTOCOL_SECTION).not.toContain('gantt_context')
   })
 
   it('keeps the closing status mapping', () => {
@@ -82,7 +93,9 @@ describe('task protocol section', () => {
   })
 
   it('stays small and leaves context/tool details to their own surfaces', () => {
-    expect([...PROTOCOL_SECTION].length).toBeLessThan(420)
+    // The section now carries the two flow policies (no-focus opening plus
+    // round closing); the budget still forbids tool semantics and window copy.
+    expect([...PROTOCOL_SECTION].length).toBeLessThan(560)
     expect(PROTOCOL_SECTION).not.toContain('右侧甘特 tab')
     expect(PROTOCOL_SECTION).not.toContain('内容专用主会话')
     expect(PROTOCOL_SECTION).not.toContain('自动带上本会话 id')

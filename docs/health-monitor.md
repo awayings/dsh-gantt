@@ -57,7 +57,9 @@ window are excluded by the query (default 30 days, 1–365 days via `?days=`).
   [landing-attribution.md](landing-attribution.md).
 - **Advice** (`advice`): read-only suggestions split into total / unique / multi
   / reuse / empty; they show whether models ask for advice before writing but do
-  not affect the second-pass rate.
+  not affect the second-pass rate. A no-focus opening rides one advice call —
+  `gantt_suggest_landing` returns the first-level overview with the decision —
+  so a healthy no-focus session shows advice without an overview pull.
 
 ## Context loading metrics
 
@@ -66,7 +68,9 @@ window are excluded by the query (default 30 days, 1–365 days via `?days=`).
 - **Focus / overview / drill-down / suggestion** (`focus`, `overview`,
   `drilldown`, `suggest`): focused context load, first-level overview without a
   focus, `gantt_context { id }` one-level walk, and `gantt_context { for }`
-  landing advice.
+  landing advice. Overview pulls should be rare: the no-focus opening routes
+  through `gantt_suggest_landing`, and the focus state is visible from the
+  injected prompt block without a call.
 - **Unchanged shortcut** (`unchanged`): re-reads answered with the one-line
   "unchanged" document because the tree did not move.
 - **Turn distribution** (`turnBuckets`, `turns`, `traversalTurns`,

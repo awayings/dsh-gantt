@@ -20,10 +20,13 @@ part of the system prompt and cannot change the renderers below.
 
 ## Static protocol section
 
-`PROTOCOL_SECTION` is a constant. It carries only the closing policy: for a
-conversation that has a focus (or task mapping), a round ends with a Gantt
-write call, and the short status mapping (`done` / partial → update + decompose
-/ `blocked` + `blockedReason` / `waiting`). Detailed tool semantics stay in the
+`PROTOCOL_SECTION` is a constant. It carries the two flow policies: how a
+no-focus conversation opens — one `gantt_suggest_landing` call returns the
+landing decision plus the first-level overview, and the focus state is read
+off the injected `甘特图聚焦上下文` block instead of probed — and how a
+conversation with a focus (or task mapping) closes a round: one Gantt write
+call plus the short status mapping (`done` / partial → update + decompose /
+`blocked` + `blockedReason` / `waiting`). Detailed tool semantics stay in the
 tool descriptions, which are fetched on demand through `toolbox`; the
 explanation of the injected focus context stays with the workspace instructions
 rather than being repeated here. It carries no task data, so it never
@@ -142,7 +145,10 @@ that parent instead, so a conversation without a task still gets the whole
 picture and can walk down level by level. The MCP `get_tree_overview` keeps
 both levels (`treeOverview(parentId, 2)`), because a worker without the Gantt
 panel has no other overview. The tool is the fallback for models that need the current
-state mid-round; the runtime context is the always-present snapshot.
+state mid-round; the runtime context is the always-present snapshot. A
+no-focus conversation with new work does not start here: one
+`gantt_suggest_landing` call returns the decision and this same overview
+together (see [landing-attribution.md](landing-attribution.md)).
 
 ## `get_task_context` result
 
