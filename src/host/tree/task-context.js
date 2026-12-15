@@ -70,7 +70,9 @@ export function renderTaskContext(tasks, task, events, agentNames = new Map()) {
       index === 0 ? '## 任务链路（从支线根到当前任务）' : line
     )),
   ]
-  const detail = renderFocusDetail(tasks, task, agentNames)
+  // fieldLines and the full `## 汇报结果` block above already carry progress,
+  // links, and the untruncated report; keep the detail block to identity/children.
+  const detail = renderFocusDetail(tasks, task, agentNames, { progress: false, links: false, report: false })
   lines.push(...detail.map((line, index) => (index === 1 ? '## 当前任务' : line)))
   if (task.report !== '') lines.push('', '## 汇报结果', '', task.report)
   lines.push('', '## 任务轨迹')

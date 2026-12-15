@@ -49,8 +49,13 @@ focus — DSH then materializes no snapshot. With a focus it emits:
 - 描述：{description}            ← omitted entirely when empty
 - 层级：第 {depth} 层
 - 状态：{status}
+- 进度：{progress}%
 - 卡在 {number}：{title}（{reason}）   ← only when blockedBy is set
+- 操作人：{name}                  ← omitted when empty
 - 完成标准：{doneWhen | （未填写）}
+- 链接：                          ← block omitted when empty
+  - {type}：{ref}（{label}）
+- 汇报结果：{report | 800 code points then …（完整汇报见任务上下文）}   ← omitted when empty
 - 直接子任务：... | 无
 ## 相关任务知识（随聚焦自动注入）
 > 以下条目按当前聚焦任务、其上级链路与标签从知识库带出；与本轮无关时忽略。
@@ -74,8 +79,11 @@ focused row with `当前聚焦`; it is built by walking `parentId` up to the roo
 | 描述 | `focus.description` | omitted when empty; a multi-line value continues under the item with two leading spaces per line |
 | 层级 | `depthOf(tasks, focus.id)` | root counts as depth 1 |
 | 状态 | `focus.status` | `STATUS_LABELS` (`waiting` reads 等验证); unknown vocabulary falls back to the raw value |
+| 进度 | `focus.progress` | integer percent; `task-context.js` suppresses it in the detail block because its field block already carries it |
 | 卡在 … | `focus.blockedBy` | omitted when null; a blocked leaf names itself, a rolled-up blocked parent names the blocking leaf; an empty reason omits the brackets |
 | 完成标准 | `focus.doneWhen` | `（未填写）` when empty |
+| 链接 | `focus.links` | block omitted when empty; one indented `type：ref（label）` row per link; suppressed in `task-context.js`, which renders them in its field block |
+| 汇报结果 | `focus.report` | omitted when empty; truncated at 800 code points with `…（完整汇报见任务上下文）`; suppressed in `task-context.js`, which prints the full report under `## 汇报结果` |
 | 直接子任务 | `focus.children` | one indented row per child with its `ref`/number, title, and optional `doneWhen` |
 
 ### Injected knowledge

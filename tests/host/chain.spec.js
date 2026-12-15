@@ -117,6 +117,42 @@ describe('focus chain helpers', () => {
     expect(plainLines.filter(line => line === '')).toHaveLength(1)
   })
 
+  it('renders progress, links, and a bounded report, and lets callers suppress them', () => {
+    const task = store.create({
+      title: 'Detailed task',
+      progress: 40,
+      report: 'line one\nline two',
+      links: [
+        { type: 'file', ref: 'docs/notes.md', label: 'notes' },
+        { type: 'url', ref: 'https://example.com' },
+      ],
+    })
+    let tasks = /** @type {TreeTaskNode[]} */ (store.tree())
+    let lines = renderFocusDetail(tasks, /** @type {TreeTaskNode} */ (findFocus(tasks, task.id)))
+    expect(lines).toContain('- 进度：40%')
+    expect(lines).toContain('- 链接：')
+    expect(lines).toContain('  - file：docs/notes.md（notes）')
+    expect(lines).toContain('  - url：https://example.com')
+    expect(lines).toContain('- 汇报结果：line one\n  line two')
+
+    const longReport = `${'😀'.repeat(800)}TAIL_MARKER`
+    store.update(task.id, { report: longReport })
+    tasks = /** @type {TreeTaskNode[]} */ (store.tree())
+    lines = renderFocusDetail(tasks, /** @type {TreeTaskNode} */ (findFocus(tasks, task.id)))
+    expect(lines).toContain(`- 汇报结果：${'😀'.repeat(800)}…（完整汇报见任务上下文）`)
+    expect(lines.some(line => line.includes('TAIL_MARKER'))).toBe(false)
+
+    const suppressed = renderFocusDetail(
+      tasks,
+      /** @type {TreeTaskNode} */ (findFocus(tasks, task.id)),
+      new Map(),
+      { progress: false, links: false, report: false },
+    )
+    expect(suppressed.some(line => line.startsWith('- 进度'))).toBe(false)
+    expect(suppressed.some(line => line.startsWith('- 链接'))).toBe(false)
+    expect(suppressed.some(line => line.startsWith('- 汇报结果'))).toBe(false)
+  })
+
   it('renders children with their standards at any depth', () => {
     store.create({ title: 'Root', kind: 'track' })
     const level2 = store.create({ title: 'Node', parentId: store.tree()[0].id })

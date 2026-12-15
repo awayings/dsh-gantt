@@ -544,7 +544,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-seven assistant tools to the host; a conversation model reads the focused task
+eight assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 
@@ -603,9 +603,12 @@ results, and captured ideas straight into the tree.
   the tool execution context and renders the chain from the track root to the
   focused task (kind, status, `doneWhen` per row), the task's dotted id,
   internal id, title, description (omitted when empty), depth, status,
-  `doneWhen`, and direct children. With no focus it falls back to the
+  `doneWhen`, progress, links, a completion report excerpt, and direct children.
+  With no focus it falls back to the
   one-level whole-tree overview (child count plus in-progress/overdue tally),
-  and its `id` parameter drills one level below any parent task. The runtime
+  and its `id` parameter drills one level below any parent task. `gantt_search`
+  finds tasks by keyword and/or a task-day completion window (deduplicated per
+  task, with completion time, evidence, session/turn, and ancestor chain). The runtime
   `gantt:focus` snapshot renders the same chain and detail; the full context
   layout, its data sources, and the rules for adding a field are in
   [work-context.md](work-context.md).

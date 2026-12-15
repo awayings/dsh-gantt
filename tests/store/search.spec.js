@@ -122,6 +122,18 @@ describe('GanttStore.searchTasks', () => {
     expect(result.tasks[0].id).toBe(result.tasks[0].trackId)
   })
 
+  it('filters by status and validates unknown or blank filters', () => {
+    makeTree()
+    expect(store.searchTasks({ q: '冰点', status: 'done' }).tasks.map(task => task.number)).toEqual(['1.3'])
+    expect(store.searchTasks({ q: '冰点', status: 'todo' }).total).toBe(2)
+    expect(store.searchTasks({ q: '冰点', status: null }).total).toBe(3)
+    expect(store.searchTasks({ q: '冰点', status: '' }).total).toBe(3)
+    expectGanttError(
+      () => store.searchTasks({ q: '冰点', status: 'archived' }),
+      'status must be one of todo, in_progress, waiting, blocked, done, cancelled',
+    )
+  })
+
   it('validates the keyword and the limit', () => {
     makeTree()
     for (const q of [undefined, null, '', '   ', 7]) {

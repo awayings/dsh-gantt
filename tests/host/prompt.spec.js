@@ -46,6 +46,24 @@ describe('focused task prompt context', () => {
     expect(text).toContain('（暂无会话记录）')
   })
 
+  it('injects progress, links, and a bounded report into the focus context', () => {
+    const { task } = focusTask()
+    store.update(task.id, {
+      progress: 60,
+      links: [{ type: 'file', ref: 'docs/notes.md', label: 'notes' }],
+    })
+    store.reportCompletion({
+      taskId: task.id,
+      agentId: store.registerAgent({ name: 'pve-oc', type: 'ai-agent' }).id,
+      report: 'short report',
+      status: 'in_progress',
+    })
+    const text = renderFocusContext(store, 'session-a')
+    expect(text).toContain('- 进度：60%')
+    expect(text).toContain('- 链接：\n  - file：docs/notes.md（notes）')
+    expect(text).toContain('- 汇报结果：short report')
+  })
+
   it('renders recorded events so a new conversation can read them', async () => {
     const { task } = focusTask()
     await store.update(task.id, { status: 'in_progress', progress: 60 }, { sessionId: 'session-old', turn: 3, summary: 'rows pulled' })

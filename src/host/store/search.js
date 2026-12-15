@@ -1,15 +1,17 @@
 // The whole-tree keyword search: validation, row mapping, and paging for the
-// MCP `search_tasks` tool. Collection is pure (tree/search.js); this module
-// owns the input contract and the documented result rows.
+// MCP `search_tasks` tool and the assistant `gantt_search` tool. Collection is
+// pure (tree/search.js); this module owns the input contract and the documented
+// result rows.
 
 import { GanttError } from '../errors.js'
 import { collectSearchMatches } from '../tree/search.js'
-import { normalizeLimit } from './tasks.js'
+import { normalizeLimit, normalizeStatus } from './tasks.js'
 
 /** @typedef {import('./gantt.js').GanttStore} GanttStore */
 
-/** The search query: one keyword and an optional result page size.
- * @typedef {{ q?: unknown, limit?: unknown }} SearchTasksInput */
+/** The search query: one keyword, an optional status filter, and an optional
+ * result page size.
+ * @typedef {{ q?: unknown, status?: unknown, limit?: unknown }} SearchTasksInput */
 
 /** One result row: the located task, the fields that matched, its owning
  * track, and its ancestor chain.
@@ -22,6 +24,33 @@ import { normalizeLimit } from './tasks.js'
 const MAX_QUERY = 200
 
 /**
+ * Validate and trim one keyword. `required: false` accepts an omitted or blank
+ * keyword as `''` so a caller can combine keyword search with another filter.
+ * @param {unknown} value
+ * @param {boolean} [required]
+ * @returns {string}
+ */
+export function normalizeSearchKeyword(value, required = true) {
+  const q = typeof value === 'string' ? value.trim() : ''
+  if (q === '') {
+    if (required) throw new GanttError('q is required')
+    return ''
+  }
+  if ([...q].length > MAX_QUERY) throw new GanttError(`q must be at most ${MAX_QUERY} characters`)
+  return q
+}
+
+/**
+ * Validate an optional status filter; omitted or blank means every status.
+ * @param {unknown} value
+ * @returns {import('../tree/refs.js').TaskStatus | null}
+ */
+export function normalizeOptionalStatus(value) {
+  if (value === undefined || value === null || value === '') return null
+  return normalizeStatus(value)
+}
+
+/**
  * Search the whole rendered tree for one keyword: every task whose title,
  * description, or doneWhen contains it (case-insensitive substring), across
  * every track and depth, completed work included. Rows follow rendered
@@ -32,11 +61,11 @@ const MAX_QUERY = 200
  * @returns {{ q: string, total: number, tasks: SearchTask[] }}
  */
 export function searchTasks(store, input = {}) {
-  const q = typeof input.q === 'string' ? input.q.trim() : ''
-  if (q === '') throw new GanttError('q is required')
-  if ([...q].length > MAX_QUERY) throw new GanttError(`q must be at most ${MAX_QUERY} characters`)
+  const q = normalizeSearchKeyword(input.q)
+  const status = normalizeOptionalStatus(input.status)
   const limit = normalizeLimit(input.limit)
   const entries = collectSearchMatches(store.tree(), q)
+    .filter(entry => status === null || entry.task.status === status)
   return {
     q,
     total: entries.length,

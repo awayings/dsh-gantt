@@ -104,17 +104,33 @@ function blockedLine(focus) {
   return text === '' ? [] : [`- ${text}`]
 }
 
+/** Longest completion report inlined into focus detail before truncation. */
+const REPORT_EXCERPT_CHARS = 800
+
+/** Keep focus injection bounded while pointing at the full task context.
+ * @param {string} report @returns {string} */
+function reportExcerpt(report) {
+  const chars = [...report]
+  if (chars.length <= REPORT_EXCERPT_CHARS) return report
+  return `${chars.slice(0, REPORT_EXCERPT_CHARS).join('')}…（完整汇报见任务上下文）`
+}
+
 /** Render the focused task's own fields and its direct children.
  * @param {TreeTaskNode[]} tasks @param {TreeTaskNode} focus
  * @param {Map<string, string>} [agentNames] agent id → display name
+ * @param {{ progress?: boolean, links?: boolean, report?: boolean }} [options]
+ * `false` suppresses a block a caller already renders (task-context.js).
  * @returns {string[]} */
-export function renderFocusDetail(tasks, focus, agentNames = new Map()) {
+export function renderFocusDetail(tasks, focus, agentNames = new Map(), options = {}) {
   const depth = depthOf(tasks, focus.id)
   const ref = focus.ref === '' ? focus.number : focus.ref
   // The description is optional user text; a multi-line value keeps its line
   // breaks under one list item, and an absent value adds no line at all (an
   // empty field must not leave a blank line in the rendered context).
   const description = typeof focus.description === 'string' ? focus.description : ''
+  const progress = typeof focus.progress === 'number' ? focus.progress : 0
+  const links = Array.isArray(focus.links) ? focus.links : []
+  const report = typeof focus.report === 'string' ? focus.report : ''
   const lines = [
     '',
     '## 当前聚焦任务（拆解对象）',
@@ -124,10 +140,21 @@ export function renderFocusDetail(tasks, focus, agentNames = new Map()) {
     ...(description === '' ? [] : [`- 描述：${description.split(/\r?\n/).join('\n  ')}`]),
     `- 层级：第 ${depth} 层`,
     `- 状态：${STATUS_LABELS[focus.status] ?? focus.status}`,
+    ...(options.progress === false ? [] : [`- 进度：${progress}%`]),
     ...blockedLine(focus),
     ...(focus.operatorId === '' ? [] : [`- 操作人：${agentNames.get(focus.operatorId) ?? focus.operatorId}`]),
     `- 完成标准：${focus.doneWhen === '' ? '（未填写）' : focus.doneWhen}`,
   ]
+  if (options.links !== false && links.length > 0) {
+    lines.push('- 链接：')
+    for (const link of links) {
+      const label = link.label === undefined || link.label === '' ? '' : `（${link.label}）`
+      lines.push(`  - ${link.type}：${link.ref}${label}`)
+    }
+  }
+  if (options.report !== false && report !== '') {
+    lines.push(`- 汇报结果：${reportExcerpt(report).split(/\r?\n/).join('\n  ')}`)
+  }
   if (focus.children.length === 0) {
     lines.push('- 直接子任务：无')
   } else {

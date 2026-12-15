@@ -72,6 +72,10 @@ describe('task context rendering', () => {
     expect(markdown).toContain('- 灵感：#21')
     expect(markdown).toContain('- 依赖：1.8')
     expect(markdown).toContain('- 链接：\n  - memory：key/plan（plan memory）\n  - url：https://example.com')
+    expect(markdown.match(/- 进度：/g)).toHaveLength(1)
+    expect(markdown.match(/- 链接：/g)).toHaveLength(1)
+    expect(markdown.match(/汇报结果/g)).toHaveLength(1)
+    expect(markdown).not.toContain('- 汇报结果：')
     expect(markdown).toContain('## 任务链路（从支线根到当前任务）')
     expect(markdown).toContain('## 当前任务')
     expect(markdown).toContain('## 汇报结果\n\nverified in tests/report.spec.js')
@@ -100,6 +104,14 @@ describe('task context rendering', () => {
     expect(context).toContain('## 汇报结果\n\nfinished and tested')
     expect(context).toContain('## 任务轨迹\n- 完成 · 由手动接口写入 · 轮次未知')
     expect(context).toContain('finished and tested')
+  })
+
+  it('keeps the full untruncated report in the MCP task context', () => {
+    const task = makeNode({ doneWhen: 'shipped', report: 'r'.repeat(900) })
+    const markdown = store.taskContext(task.id).markdown
+    expect(markdown).toContain(`## 汇报结果\n\n${'r'.repeat(900)}`)
+    expect(markdown).not.toContain('完整汇报见任务上下文')
+    expect(markdown.match(/汇报结果/g)).toHaveLength(1)
   })
 
   it('labels a manual task by its dotted number', () => {

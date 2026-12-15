@@ -15,8 +15,9 @@ by a local SQLite database and an authenticated JSON API.
   (`timeline.js`); `model-usage.js` incrementally folds tracked-model prompt
   usage from session JSONL logs off the event loop; `tracker/` parses the tracker markdown; `tree/` holds pure
   tree/brief/context/chain/overview helpers; `clock.js` resolves task-day dates; `daily/`
-  builds the daily report; `tools.js` declares the seven assistant tools and records
-  provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run
+  builds the daily report; `tools.js` declares the eight assistant tools (`gantt_search`
+  built in `tool-search.js`, completion-window lookup in `store/completions.js`) and
+  records provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run
   preset registers; `dispatch.js` declares the preset's delegation pair
   (`gantt_agents`, `gantt_delegate`) over an endpoint-scheme transport table
   whose ssh entry (`dispatch-ssh.js`) rides `remote.js`/`remote-guard.js` (the

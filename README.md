@@ -255,13 +255,14 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 插件注册给模型的全部工具分三组。
 
-### 每会话七件套（host 注册）
+### 每会话八件套（host 注册）
 
-host 插件在 tools 服务上为**每个会话**注册七个助手工具；写入走 store 校验，自动记录会话与轮次溯源：
+host 插件在 tools 服务上为**每个会话**注册八个助手工具；写入走 store 校验，自动记录会话与轮次溯源：
 
 | 工具 | 说明 |
 | --- | --- |
 | `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；传 `id` 按父任务逐层下钻，传 `for`=一句话标题在无聚焦概览后附全树落点建议。树未变只回一行提示。聚焦状态免探测（提示含「甘特图聚焦上下文」块即已聚焦）；无聚焦开场用 `gantt_suggest_landing`，材料不够再调本工具 |
+| `gantt_search` | 检索甘特任务（只读）：按关键词全树匹配标题、描述、完成标准，和/或按完成时间窗（`completedSince` / `completedUntil`，`YYYY-MM-DD` 闭区间，按任务日时区）查询完成记录；同一任务窗口内多次完成去重取最新并附次数，结果带完成时间、完成证据、链路、会话与轮次。`q` 与完成时间窗至少给一个，同时给时取交集。查「今天/昨天完成了什么」用它，不要逐层翻全树 |
 | `gantt_create_task` | 三种落点：传 `parent` → 作为其末位子任务；传 `id` → 在参照任务同级末尾追加；无聚焦且都不传 → 由插件按标题全树判定落点（判定唯一直接写入并给理由，拿不准回 ≤3 个候选，下一轮带 `parent`/`id` 重调）。建议带可验证的完成标准 `doneWhen` |
 | `gantt_decompose` | 把聚焦任务拆成子任务写进树；每个子任务必须带可验证 `doneWhen`；单次最多 100 个，层级不设上限 |
 | `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason`；`moveTo` 把任务移动到指定容器下作为其末位子任务（误挂纠错出口） |
@@ -399,7 +400,7 @@ host 插件在 tools 服务上为**每个会话**注册七个助手工具；写�
 | `src/host/clock.js` | 任务日日期与下一个 08:00（`DSH_GANTT_TZ`，默认 `Asia/Shanghai`） |
 | `src/host/session-titles.js` | 轨迹行的会话标题解析 |
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
-| `src/host/tools.js` | 七件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录 |
+| `src/host/tools.js` | 八件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
 | `src/host/telemetry.js` | 助手工具使用遥测：会话/轮次提取与 `noteUsage` / `noteClassification` / `noteResolution` 记录辅助 |
 | `src/host/knowledge.js` | preset 专属知识对（`gantt_knowledge_save` / `gantt_knowledge_query`） |
 | `src/host/dispatch.js` | preset 专属派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |

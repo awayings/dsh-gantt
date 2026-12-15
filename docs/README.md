@@ -11,8 +11,9 @@ imported from an external task-tracker workspace; the Gantt page adds one
 label row that mixes the predefined views (unfinished / active / frontier /
 next / today / done / inspiration) with manual `#tags` as a union filter, and a native
 conversation gets a right-rail **甘特** tab
-plus host assistant tools for focused-task context, decomposition, and automatic
-session/turn provenance. Start with the [README](../README.md) for installation
+plus host assistant tools for focused-task context, keyword and completion-window
+search, decomposition, and automatic session/turn provenance. Start with the
+[README](../README.md) for installation
 and a feature tour.
 
 ## Guides
@@ -33,7 +34,7 @@ and a feature tour.
 | [notes/README.md](notes/README.md) | maintainers | Dated, append-only verification records and their index |
 | [personal-task-system.md](personal-task-system.md) | integrators, maintainers | The unified task tree and the system built on it: tracks/nodes/decomposed tasks, refs and provenance, state mapping, decomposition discipline, frontier/next, the daily 该动 report algorithm, predefined labels and manual tags, native-conversation assistant tools, task trajectory/protocol context, links, context export, deferred work |
 | [work-context.md](work-context.md) | integrators, maintainers | What a work-mode conversation sees: the static protocol section, the dynamic focus context (ancestor chain, focus detail including the description, trajectory), the `gantt_context` result, the workbench prompt editor, data sources, renderers, and the rules for adding a new context field |
-| [model-context.md](model-context.md) | integrators, maintainers | The combined model context with this plugin installed: the four request inputs, where `gantt:protocol` / `gantt:focus` / the six tools land relative to AGENTS.md, memory, skills and harness snapshots, a verified round timeline, the shared renderers, and how to inspect a real session |
+| [model-context.md](model-context.md) | integrators, maintainers | The combined model context with this plugin installed: the four request inputs, where `gantt:protocol` / `gantt:focus` / the assistant tools land relative to AGENTS.md, memory, skills and harness snapshots, a verified round timeline, the shared renderers, and how to inspect a real session |
 
 ## Records
 

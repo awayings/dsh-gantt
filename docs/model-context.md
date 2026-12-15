@@ -25,7 +25,7 @@ and adds one tool to the second:
 | Input | Where it lands in the request | Contribution from `dsh-gantt` |
 | --- | --- | --- |
 | System prompt sections | One `system/message` surface node, assembled by ascending `order` | `gantt:protocol`, order `700` — static text, no task data |
-| Tool schemas | `request/header.tools`, resolved per agent and model | Six tools: `gantt_context`, `gantt_decompose`, `gantt_update_task`, `gantt_track`, `gantt_create_task`, `gantt_capture` |
+| Tool schemas | `request/header.tools`, resolved per agent and model | Eight tools: `gantt_context`, `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_track`, `gantt_create_task`, `gantt_capture`, `gantt_suggest_landing` |
 | Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail (including a `卡在 …` line when the task is blocked), recent trajectory; empty text when no focus |
 | Conversation history | All surface messages replayed from the append-only event log | `task_events` rows are not messages; the model reads them through the focus context and `gantt_context` |
 
@@ -56,7 +56,7 @@ turn starts
   │       (workbench Execute / Decompose / Send queue a user message here)
   │
   ├─ 2. tools.resolve()                   this agent x this model's tool set
-  │       incl. the six gantt_* tools when the host tools service exists
+  │       incl. the eight gantt_* tools when the host tools service exists
   │
   ├─ 3. systemPrompt.assemble()           sections + contexts + variables
   │       gantt:protocol (700) → system sections

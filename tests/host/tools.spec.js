@@ -41,11 +41,11 @@ function focusTask() {
 }
 
 describe('gantt assistant tools', () => {
-  it('defines the seven model-facing tools with output schemas', () => {
+  it('defines the eight model-facing tools with output schemas', () => {
     const tools = toolDefinitions(store)
     expect(tools.map(entry => entry.name)).toEqual([
-      TOOL_NAMES.context, TOOL_NAMES.decompose, TOOL_NAMES.update, TOOL_NAMES.track, TOOL_NAMES.createTask, TOOL_NAMES.capture,
-      TOOL_NAMES.suggestLanding,
+      TOOL_NAMES.context, TOOL_NAMES.search, TOOL_NAMES.decompose, TOOL_NAMES.update, TOOL_NAMES.track, TOOL_NAMES.createTask,
+      TOOL_NAMES.capture, TOOL_NAMES.suggestLanding,
     ])
     for (const entry of tools) {
       expect(typeof entry.description).toBe('string')
@@ -57,6 +57,7 @@ describe('gantt assistant tools', () => {
     const context = /** @type {any} */ (tool(tools, TOOL_NAMES.context))
     expect(Object.keys(context.parameters.properties).sort()).toEqual(['for', 'full', 'id'])
     expect(context.description).toContain('下钻')
+    expect(context.description).toContain('gantt_search')
     const decompose = /** @type {any} */ (tool(tools, TOOL_NAMES.decompose))
     expect(decompose.parameters.properties.children.items.properties.description.type).toBe('string')
     const capture = /** @type {any} */ (tool(tools, TOOL_NAMES.capture))
@@ -303,10 +304,10 @@ describe('gantt assistant tools', () => {
       effect,
     }
     registerTools(ctx, store)
-    expect(registered).toHaveLength(7)
+    expect(registered).toHaveLength(8)
     const disposer = /** @type {() => void} */ (effect.mock.calls[0][0]())
     disposer()
-    expect(dispose).toHaveBeenCalledTimes(7)
+    expect(dispose).toHaveBeenCalledTimes(8)
   })
 
   it('keeps the tools service as the receiver of register', () => {
@@ -322,8 +323,8 @@ describe('gantt assistant tools', () => {
       },
     }
     registerTools({ get: name => (name === 'tools' ? service : undefined) }, store)
-    expect(service.seen).toBe(7)
-    expect(registered).toHaveLength(7)
+    expect(service.seen).toBe(8)
+    expect(registered).toHaveLength(8)
   })
 
   it('registers without an effect seam and no-ops without a usable tools service', () => {
@@ -331,7 +332,7 @@ describe('gantt assistant tools', () => {
     const registered = []
     const tools = { register: (definition) => { registered.push(definition); return () => {} } }
     registerTools({ get: name => (name === 'tools' ? tools : undefined) }, store)
-    expect(registered).toHaveLength(7)
+    expect(registered).toHaveLength(8)
     registerTools({}, store)
     registerTools({ get: () => undefined }, store)
     registerTools({ get: () => ({}) }, store)
@@ -413,6 +414,39 @@ describe('gantt assistant tools', () => {
     const context = tool(toolDefinitions(store), TOOL_NAMES.context)
     const value = /** @type {any} */ (await context.execute({}, { agent: { session: { id: 'session-operator' } } }))
     expect(value.markdown).toContain('- 操作人：pve-oc')
+  })
+
+  it('renders progress, links, and the bounded report in gantt_context', async () => {
+    const { task } = focusTask()
+    store.setFocus('session-detail', task.id)
+    store.update(task.id, {
+      progress: 40,
+      links: [
+        { type: 'file', ref: 'docs/notes.md', label: 'notes' },
+        { type: 'url', ref: 'https://example.com' },
+      ],
+    })
+    store.reportCompletion({
+      taskId: task.id,
+      agentId: store.registerAgent({ name: 'pve-oc', type: 'ai-agent' }).id,
+      report: `${'d'.repeat(799)}e`,
+      status: 'in_progress',
+    })
+    const context = tool(toolDefinitions(store), TOOL_NAMES.context)
+    const value = /** @type {any} */ (await context.execute({ full: true }, { agent: { session: { id: 'session-detail' } } }))
+    expect(value.markdown).toContain('- 进度：40%')
+    expect(value.markdown).toContain('- 链接：\n  - file：docs/notes.md（notes）\n  - url：https://example.com')
+    expect(value.markdown).toContain(`- 汇报结果：${'d'.repeat(799)}e`)
+    expect(value.markdown).not.toContain('完整汇报见任务上下文')
+
+    store.reportCompletion({
+      taskId: task.id,
+      agentId: store.registerAgent({ name: 'pve-oc', type: 'ai-agent' }).id,
+      report: 'r'.repeat(801),
+      status: 'in_progress',
+    })
+    const truncated = /** @type {any} */ (await context.execute({ full: true }, { agent: { session: { id: 'session-detail' } } }))
+    expect(truncated.markdown).toContain(`- 汇报结果：${'r'.repeat(800)}…（完整汇报见任务上下文）`)
   })
 
   it('short-circuits an unchanged re-read and honors full', async () => {

@@ -10,6 +10,7 @@ import { renderTaskContext } from '../tree/task-context.js'
 import { agentNameMap, registerAgent as registerAgentRow, listAgents as listAgentRows, getAgent as getAgentRow, requireAgent as requireAgentRow } from './agents.js'
 import { buildDailyReport, computeDailyBrief, dailyBrief, persistDailyBrief, previousDailyBriefs, readDailyBrief } from './brief.js'
 import { contextDocument } from './context.js'
+import { searchCompletions } from './completions.js'
 import { recordBuildProvenance, recordTreeSnapshot } from './changes.js'
 import { healthReport as buildHealthReport, recordUsage as insertUsage } from './health.js'
 import { SCHEMA_VERSION, migrateDatabase, openDatabase, resolveDatabasePath } from './db.js'
@@ -76,6 +77,8 @@ import { INSERT_TASK, SEED_TASKS, STATUSES, TASK_SELECT, TEXT_FIELDS, UPDATE_MAT
  * tags: string[], trackId: string, trackName: string }} ReadyTask */
 /** The whole-tree keyword search query. @typedef {import('./search.js').SearchTasksInput} SearchTasksInput */
 /** One keyword-search result row. @typedef {import('./search.js').SearchTask} SearchTask */
+/** The completion-window search query. @typedef {import('./completions.js').CompletionSearchInput} CompletionSearchInput */
+/** One deduplicated completion-window result row. @typedef {import('./completions.js').CompletionSearchRow} CompletionSearchRow */
 /** A compact task row returned beside the task-context markdown. @typedef {{ id: string,
  * number: string, ref: string, title: string, status: TaskStatus, progress: number,
  * doneWhen: string }} ContextTask */
@@ -420,7 +423,7 @@ export class GanttStore {
       )
       this.recomputeAncestors(row.parentId)
       if (next.parentId !== row.parentId) this.recomputeAncestors(next.parentId)
-      this.recordOrigin(id, status === 'done' ? 'complete' : 'update', origin, `状态 ${status}，进度 ${progress}%`)
+      this.recordOrigin(id, status === 'done' && row.status !== 'done' ? 'complete' : 'update', origin, `状态 ${status}，进度 ${progress}%`)
     })
     return this.getNode(id)
   }
@@ -912,6 +915,16 @@ export class GanttStore {
    * @returns {{ q: string, total: number, tasks: SearchTask[] }} */
   searchTasks(input = {}) {
     return searchTasks(this, input)
+  }
+
+  /** Tasks completed inside an inclusive task-day window (`DSH_GANTT_TZ`),
+   * deduplicated per task with its latest completion and in-window count,
+   * optionally intersected with a keyword and filtered by status.
+   * @param {CompletionSearchInput} [input]
+   * @returns {{ q: string, since: string | null, until: string | null, timeZone: string,
+   * total: number, tasks: CompletionSearchRow[] }} */
+  searchCompletions(input = {}) {
+    return searchCompletions(this, input)
   }
 
   /** The layered tree overview: every root with its child status tally (one

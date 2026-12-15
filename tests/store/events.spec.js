@@ -59,6 +59,21 @@ describe('task trajectory events', () => {
     expect(events[0]).toMatchObject({ action: 'complete', sessionId: 'session-a', turn: 5, detail: 'shipped to the dashboard' })
   })
 
+  it('does not duplicate a complete event when an already-done task is updated again', () => {
+    const { task } = seed()
+    const origin = { sessionId: 'session-a', turn: 4 }
+    store.update(task.id, { status: 'done' }, { ...origin, summary: 'first close' })
+    store.update(task.id, { status: 'done', title: 'Renamed' }, { ...origin, summary: 'done again' })
+    const events = store.trajectory({ taskId: task.id })
+    expect(events.map(event => event.action)).toEqual(['update', 'complete'])
+    expect(events[0]).toMatchObject({ action: 'update', detail: 'done again' })
+    expect(events[1]).toMatchObject({ action: 'complete', detail: 'first close' })
+
+    const agent = store.registerAgent({ name: 'pve-oc', type: 'ai-agent' })
+    store.reportCompletion({ taskId: task.id, agentId: agent.id, report: 'verified report' })
+    expect(store.trajectory({ taskId: task.id })[0]).toMatchObject({ action: 'complete', detail: 'verified report' })
+  })
+
   it('does not record manual writes or writes without a session', () => {
     const { task } = seed()
     store.update(task.id, { status: 'done' })

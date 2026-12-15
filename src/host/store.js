@@ -20,6 +20,8 @@ export { DEFAULT_WORK_CWD, resolveWorkCwd } from './work.js'
 /** @typedef {import('./store/gantt.js').ReadyTasksInput} ReadyTasksInput */
 /** @typedef {import('./store/search.js').SearchTask} SearchTask */
 /** @typedef {import('./store/search.js').SearchTasksInput} SearchTasksInput */
+/** @typedef {import('./store/completions.js').CompletionSearchInput} CompletionSearchInput */
+/** @typedef {import('./store/completions.js').CompletionSearchRow} CompletionSearchRow */
 /** @typedef {import('./store/gantt.js').ReportCompletionInput} ReportCompletionInput */
 /** @typedef {import('./tree/ready.js').ReadyTag} ReadyTag */
 /** @typedef {import('./store/plan.js').BlockDraft} BlockDraft */

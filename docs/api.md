@@ -1418,7 +1418,7 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
 
 ## Assistant tools
 
-The host registers seven tools on the DSH **tools service** so a native
+The host registers eight tools on the DSH **tools service** so a native
 conversation can read the task tree and write task changes directly. The plugin
 does not call an LLM itself: the model is the normal DSH conversation, the tool
 schemas are the ones below, and every write goes through the store's validation
@@ -1448,8 +1448,9 @@ The conversation id comes from the tool execution context, not from an
 argument. When the conversation has a focused task the markdown contains the
 chain from the track root to that task (kind, status, `doneWhen` per row), the
 task's dotted id, internal id, title, description (omitted when empty), depth,
-its status and `doneWhen`, and
-its direct children. It also
+its status and `doneWhen`, progress, links, a completion report excerpt
+(truncated at 800 code points; both blocks omitted when empty), and its direct
+children. It also
 includes a `## 任务轨迹（会话与轮次）` section listing recent trajectory events
 newest first, each with the full session id and turn, so the model can see how
 the task reached its current state. With no focus, the tool falls back to the
@@ -1509,7 +1510,8 @@ title, status label, and progress. At least one of `status`/`progress`/`title`/
 `description`/`doneWhen` is required (`400 nothing to update`); an unknown task
 is a `404`.
 Status/progress follow the same pairing rules as the HTTP update route. The call
-records an `update` event, or a `complete` event when the task is marked done.
+records an `update` event, or a `complete` event when the task transitions into
+`done` from another status (re-marking an already-done task records an `update`).
 
 ### `gantt_track`
 
@@ -1604,6 +1606,27 @@ title appends the same block to the no-focus overview. When the calling
 conversation has no focus, the answer also appends the one-level whole-tree
 overview, so a no-focus opening is one call: decision, advice, and tree shape
 together, with no discovery pull before it.
+
+### `gantt_search`
+
+Search the tree by keyword and/or completion time window (read-only).
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `q` | no* | Keyword, trimmed 1–200 characters; case-insensitive substring over title, description, and `doneWhen` across every track, depth, and status |
+| `completedSince` / `completedUntil` | no* | Inclusive `YYYY-MM-DD` task-day bounds in the task-day zone (`DSH_GANTT_TZ`, default `Asia/Shanghai`); at least one of `q` or a bound is required, and the inclusive span is capped at 366 days |
+| `status` | no | Filter by current task status (`todo`, `in_progress`, `waiting`, `blocked`, `done`, `cancelled`) |
+| `limit` | no | 1–100, default 20 |
+
+Returns `{ ok: true, markdown: string }`. With only `q`, it mirrors the MCP
+`search_tasks` contract: each hit carries its point number, matched fields, and
+ancestor chain. With a completion bound, each row is a task with at least one
+`task_events` `complete` event in the window: deduplicated per task to the
+latest completion (with the in-window count), newest first, carrying the
+completion time, session, turn, evidence detail, and ancestor chain. `q`,
+`status`, and the window intersect before `limit`; an empty call is a `400`.
+Each call appends one `context` usage event with `tool: "gantt_search"`,
+`result: "search" | "completed" | "error"`, and `meta.mode: "search"`.
 
 The tools are registered globally on the host, but the context they read is
 per conversation: the focus row keyed by the conversation id is what

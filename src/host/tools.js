@@ -1,10 +1,10 @@
 // Host-side assistant tools. A DSH conversation gets gantt_context,
-// gantt_decompose, gantt_update_task, gantt_track, gantt_create_task, and
-// gantt_capture on the host tools service, so the model can read the chain the
-// user focused in the sidebar panel and write track associations, siblings,
-// decomposition results, and captured ideas straight into the task tree. The
-// tools write through the store (no sandboxed file or shell work), so they
-// need no approval.
+// gantt_search, gantt_decompose, gantt_update_task, gantt_track,
+// gantt_create_task, and gantt_capture on the host tools service, so the model
+// can read the chain the user focused in the sidebar panel and write track
+// associations, siblings, decomposition results, and captured ideas straight
+// into the task tree. The tools write through the store (no sandboxed file or
+// shell work), so they need no approval.
 
 import { createHash } from 'node:crypto'
 import { GanttError } from './errors.js'
@@ -13,6 +13,7 @@ import { agentNameMap } from './store/agents.js'
 import { suggestLanding } from './tree/classify.js'
 import { STATUS_LABELS, findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
 import { currentTurn, noteClassification, noteResolution, noteUsage, sessionIdOf } from './telemetry.js'
+import { SEARCH_TOOL_NAME, createSearchTool } from './tool-search.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 /** @typedef {import('./tree/classify.js').LandingDecision} LandingDecision */
@@ -34,6 +35,7 @@ export const TOOL_NAMES = {
   createTask: 'gantt_create_task',
   capture: 'gantt_capture',
   suggestLanding: 'gantt_suggest_landing',
+  search: SEARCH_TOOL_NAME,
 }
 
 /** Digest of the last context a conversation read, keyed by session id. An
@@ -578,7 +580,7 @@ export function toolDefinitions(store, titles = null) {
   return [
     {
       name: TOOL_NAMES.context,
-      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。拆解任务或回答任务问题前，提示中的材料不够时再调用。',
+      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。查关键词或某时间段完成的任务用 gantt_search，不要逐层翻全树。拆解任务或回答任务问题前，提示中的材料不够时再调用。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -674,6 +676,7 @@ export function toolDefinitions(store, titles = null) {
         return { ok: true, markdown }
       },
     },
+    createSearchTool(store),
     {
       name: TOOL_NAMES.decompose,
       description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），单次最多 100 个，层级不设上限。写入会自动记录本会话 id 与轮次索引。',

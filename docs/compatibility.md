@@ -105,9 +105,10 @@ symbols, never bundle line numbers.
    harness's existing `/api` cookie authentication; the plugin never binds a
    port or reads a credential. Treating the cookie as a credential is
    documented in `docs/api.md`.
-8. **Assistant tools (host).** `src/host/tools.js` registers three tools on the
-   host **tools service** through `ctx.get('tools')`: `gantt_context`,
-   `gantt_decompose`, and `gantt_update_task`. The service is optional — when
+8. **Assistant tools (host).** `src/host/tools.js` registers the eight assistant
+   tools on the host **tools service** through `ctx.get('tools')`: `gantt_context`,
+   `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_track`,
+   `gantt_create_task`, `gantt_capture`, and `gantt_suggest_landing`. The service is optional — when
    it is absent (unit harnesses, headless profiles) registration is a no-op and
    the rest of the plugin keeps working. The plugin never calls an LLM itself;
    the model is the normal DSH conversation, and the tools are how it reads and
