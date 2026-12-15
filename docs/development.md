@@ -83,6 +83,10 @@ linking the checkout. The build compares the rendered bundle with the current
 file and skips the write when they match: client-hmr reacts to mtime/size, so
 rewriting identical bytes would reload every open page for nothing.
 
+Client markdown renders through `renderMarkdown` in `src/client/markdown.js`
+(zero runtime dependencies); never add `react-markdown` or another markdown
+library.
+
 ### Active main panel across client reloads
 
 `gantt` and `today` are global `main` panels of the shell, not conversations:

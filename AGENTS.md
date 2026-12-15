@@ -129,6 +129,12 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
   locales and themes, a long tree.
 - Zero runtime dependencies (Node built-ins + loader-provided React); dev
   tooling is pinned and locked (rolldown builds the browser half).
+- `tools.register` must keep its service receiver: capture
+  `const register = tools.register.bind(tools)` before use; a detached call
+  throws on the real `ToolsService` while plain-object test stubs pass.
+- Client markdown renders only through `renderMarkdown` in
+  `src/client/markdown.js` (zero runtime dependencies); never add
+  `react-markdown` or another markdown library.
 - Conventional Commits, English, imperative subject, one concern per commit.
   When the work belongs to a Gantt task (the focused task, or the task this
   session is working under), end the subject with its point number —
