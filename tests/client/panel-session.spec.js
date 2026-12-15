@@ -87,6 +87,30 @@ describe('installPanelCapture', () => {
     expect(typeof marker().at).toBe('number')
   })
 
+  it('captures the page even when the main slot unregisters before the capture cleanup', () => {
+    const layout = fakeLayout('today')
+    layout.retainMainPanels = () => layout.selectPanel(null)
+    const app = launch({ services: { layout } })
+
+    // Cordis disposes sibling effects concurrently: the `main` disposer runs
+    // first and the layout's retainMainPanels listener clears the selection.
+    const mainDisposer = app.ctx.slots.register({ name: 'main', key: 'today-probe' }, () => null)
+    const offMainProbe = app.ctx.slots.subscribe('main', layout.retainMainPanels)
+    mainDisposer()
+    offMainProbe()
+    unload(app)
+
+    expect(marker()).toMatchObject({ panel: 'today' })
+  })
+
+  it('ignores main slot churn while the conversation is showing', () => {
+    const app = launch({ services: { layout: fakeLayout(null) } })
+    const mainDisposer = app.ctx.slots.register({ name: 'main', key: 'today-probe' }, () => null)
+    mainDisposer()
+    unload(app)
+    expect(marker()).toBeNull()
+  })
+
   it('stays silent while the conversation is showing', () => {
     const app = launch({ services: { layout: fakeLayout(null) } })
     unload(app)

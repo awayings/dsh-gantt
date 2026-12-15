@@ -25,8 +25,9 @@ export const plugin = {
   inject: ['slots', 'locale', 'uiSession', 'uiSession.sessionStatus'],
   apply(ctx) {
     ctx.effect(() => ctx.locale.register(NS, DICTS), 'gantt: locale dictionaries')
-    // Installed before the `main` entries so its unload cleanup still sees the
-    // selected page while they unregister; the next apply restores it.
+    // Subscribes to `main` removals synchronously so the selected page is
+    // captured before concurrent fiber teardown unregisters the `main` entries;
+    // the next apply restores it.
     installPanelCapture(ctx)
     const t = ctx.locale.bind(NS)
     // A window opened by the workbench's execute button carries its target

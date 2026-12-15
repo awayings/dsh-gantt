@@ -11,8 +11,12 @@
 //
 // The page that was on screen is remembered in sessionStorage (per tab) when
 // the entry unloads or the page hides, and the next apply selects it again
-// once the shell is up. The marker is short-lived so a tab that moved on does
-// not resurrect an old page later.
+// once the shell is up. Cordis runs sibling fiber disposables concurrently
+// (`Promise.all` over the effect set), so the capture subscribes to the slot
+// removals directly instead of relying on effect teardown order; otherwise a
+// `main` entry can unregister before the capture reads `activePanelId`.
+// The marker is short-lived so a tab that moved on does not resurrect an old
+// page later.
 
 /** sessionStorage key carrying the page to restore. */
 export const PANEL_KEY = 'gantt.activePage'
@@ -79,6 +83,16 @@ function writeMarker(panel) {
 }
 
 /**
+ * Remember the panel currently on screen, if this plugin owns it.
+ * @param {any} layout
+ * @returns {void}
+ */
+function rememberActivePanel(layout) {
+  const panel = activePanelId(layout)
+  if (PANEL_IDS.includes(panel)) writeMarker(panel)
+}
+
+/**
  * Read and remove the marker. Malformed values count as absent.
  * @returns {{ panel?: unknown, at?: unknown } | null}
  */
@@ -119,13 +133,18 @@ export function installPanelCapture(ctx) {
   ctx.effect(() => {
     const remember = () => {
       const target = resolve()
-      if (target === null) return
-      const panel = activePanelId(target)
-      if (PANEL_IDS.includes(panel)) writeMarker(panel)
+      if (target !== null) rememberActivePanel(target)
     }
+    // Subscribe synchronously at apply time: `slots.inject('main', ...)` tears
+    // down asynchronously, so reading on the first removal catches the panel
+    // before any layout `retainMainPanels` subscriber clears the selection.
+    const unsubscribe = typeof ctx.slots?.subscribe === 'function'
+      ? ctx.slots.subscribe('main', remember)
+      : () => {}
     const onPageHide = () => remember()
     globalThis.addEventListener?.('pagehide', onPageHide)
     return () => {
+      unsubscribe()
       globalThis.removeEventListener?.('pagehide', onPageHide)
       remember()
     }
@@ -157,7 +176,10 @@ export function restorePanel(ctx) {
   const age = Date.now() - marker.at
   if (age < 0 || age > RESTORE_TTL_MS) return false
   setTimeout(() => {
-    if (activePanelId(layout) !== null) return
+    // A panel switch that happened after the reload started wins; a selection
+    // that still names this plugin's own page needs no re-select.
+    const current = activePanelId(layout)
+    if (current !== null) return
     try {
       layout.selectPanel(panel)
     } catch {

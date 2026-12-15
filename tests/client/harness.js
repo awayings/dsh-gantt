@@ -30,6 +30,7 @@ export function applyPlugin(plugin, options = {}) {
   const registrations = new Map()
   const effects = []
   const listeners = new Set()
+  const slotListeners = new Map()
   const services = { ...(options.services ?? {}) }
   const locale = String(options.locale ?? 'en')
   const snapshot = { revision: 1, locale }
@@ -62,8 +63,23 @@ export function applyPlugin(plugin, options = {}) {
         return fn()
       },
       register(def, component) {
-        registrations.set(`${def.name}:${def.id ?? def.key}`, { def, component })
-        return () => {}
+        const key = `${def.name}:${def.id ?? def.key}`
+        registrations.set(key, { def, component })
+        return () => {
+          registrations.delete(key)
+          if (def.name === 'main') {
+            for (const listener of slotListeners.get('main') ?? []) listener()
+          }
+        }
+      },
+      subscribe(name, listener) {
+        let set = slotListeners.get(name)
+        if (set === undefined) {
+          set = new Set()
+          slotListeners.set(name, set)
+        }
+        set.add(listener)
+        return () => set.delete(listener)
       },
     },
   }
