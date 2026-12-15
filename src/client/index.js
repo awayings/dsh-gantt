@@ -19,7 +19,10 @@ import { resumeHandedSession } from './session-window.js'
 // in module scope.
 /** Plugin descriptor consumed by the DSH client module loader. */
 export const plugin = {
-  inject: ['slots', 'locale'],
+  // `uiSession` names the Session on screen and `uiSession.sessionStatus` is
+  // its per-Session running/pending snapshot; Cordis refuses the nested
+  // service access unless the plugin declares it.
+  inject: ['slots', 'locale', 'uiSession', 'uiSession.sessionStatus'],
   apply(ctx) {
     ctx.effect(() => ctx.locale.register(NS, DICTS), 'gantt: locale dictionaries')
     // Installed before the `main` entries so its unload cleanup still sees the

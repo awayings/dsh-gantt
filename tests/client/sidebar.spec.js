@@ -26,7 +26,7 @@ afterEach(unmountAll)
 describe('plugin registration', () => {
   it('declares its injections and registers the sidebar icon and main page', () => {
     const plugin = createPlugin()
-    expect(plugin.inject).toEqual(['slots', 'locale'])
+    expect(plugin.inject).toEqual(['slots', 'locale', 'uiSession', 'uiSession.sessionStatus'])
 
     const app = setupApp()
     const sidebar = app.sidebar()
