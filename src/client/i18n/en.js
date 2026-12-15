@@ -422,6 +422,7 @@ export const DICT_EN = {
   'trend.range.30': '30d',
   'trend.range.90': '90d',
   'trend.range.180': '180d',
+  'trend.autoRefresh': 'Auto-refresh every {seconds}s while this tab is visible',
   'trend.refresh': 'Refresh',
   'trend.window': 'Window',
   'trend.days': 'days',

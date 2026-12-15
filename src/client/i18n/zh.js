@@ -422,6 +422,7 @@ export const DICT_ZH = {
   'trend.range.30': '30 天',
   'trend.range.90': '90 天',
   'trend.range.180': '180 天',
+  'trend.autoRefresh': '页面可见时每 {seconds} 秒自动刷新',
   'trend.refresh': '刷新',
   'trend.window': '时序窗口',
   'trend.days': '天',

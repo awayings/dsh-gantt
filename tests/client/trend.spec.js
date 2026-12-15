@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { createElement } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, createElement } from 'react'
 import {
   NS,
   buttonByText,
   click,
   flush,
+  flushMicrotasks,
   installFetch,
   jsonResponse,
   mount,
@@ -599,6 +600,41 @@ describe('trend page rendering', () => {
     const labels = qa(many.view.container, '.trend-chart .trend-axis-text')
     expect(labels.length).toBeLessThan(30)
     expect(labels.at(-1).textContent).toBe('12-15')
+  })
+
+  it('auto-refreshes while visible, pauses hidden, and refreshes on return', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { view, calls } = await renderTrend()
+    expect(text(view.container, '.health-meta')).toContain('Auto-refresh every 30s')
+    let hidden = false
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    try {
+      const before = calls.length
+      await act(async () => { vi.advanceTimersByTime(29_999) })
+      expect(calls.length).toBe(before)
+      await act(async () => { vi.advanceTimersByTime(1) })
+      await flushMicrotasks()
+      expect(calls.length).toBe(before + 1)
+
+      hidden = true
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      const hiddenBefore = calls.length
+      await act(async () => { vi.advanceTimersByTime(90_000) })
+      expect(calls.length).toBe(hiddenBefore)
+
+      hidden = false
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+      await flushMicrotasks()
+      expect(calls.length).toBe(hiddenBefore + 1)
+      await act(async () => { vi.advanceTimersByTime(30_000) })
+      await flushMicrotasks()
+      expect(calls.length).toBe(hiddenBefore + 2)
+
+      view.unmount()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      Reflect.deleteProperty(document, 'hidden')
+    }
   })
 
   it('keeps the last timeline and shows a banner when a refresh fails', async () => {

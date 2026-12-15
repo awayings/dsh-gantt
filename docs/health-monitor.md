@@ -162,6 +162,8 @@ landing-classifier results (`classify` / `resolve`) for days before that
 classifier existed, and a deleted manual task leaves no trace, so those days
 keep whatever the sources can prove.
 
+**Live refresh.** Every value is computed at request time, so the page's view is only as fresh as its last read. While the Trends page is open and the tab is visible the client re-requests `/api/gantt/health/timeline` every 30 seconds (`TIMELINE_REFRESH_MS` in `src/client/hooks.js`), pauses the timer while the tab is hidden, and refreshes immediately when the tab becomes visible again; the header states the cadence. Tree-quality values still only move at boot and the daily 08:00 snapshot, and the 08:00 scheduler records its snapshot after recomputing the brief; the other series and the change markers update as soon as their sources are written.
+
 **Tracked-model cache hit rates.** `cacheHit.go-cheap`, `cacheHit.go-pro`, and
 `cacheHit.fast` (`CACHE_HIT_MODELS` in `src/shared/model-usage.js`) report the
 share of billed prompt tokens served from the provider's KV cache on each task

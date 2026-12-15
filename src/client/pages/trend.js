@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { formatDateTime } from '../dates.js'
-import { useLocale, useTimelineData } from '../hooks.js'
+import { TIMELINE_REFRESH_MS, useLocale, useTimelineData } from '../hooks.js'
 import { TrendGlyph } from '../icons.js'
 import { CSS } from '../styles/index.js'
 import { CSS_HEALTH } from '../styles/health.js'
@@ -336,6 +336,7 @@ export function TrendPage({ ctx }) {
       h('div', { className: 'health-meta' },
         h('span', null, `${t('trend.window')}: ${report.days} ${t('trend.days')}`),
         h('span', null, `${t('trend.generated')}: ${formatDateTime(report.generatedAt, locale)}`),
+        h('span', { className: 'trend-auto-refresh' }, t('trend.autoRefresh').replace('{seconds}', String(TIMELINE_REFRESH_MS / 1000))),
       ),
       cards,
       chart,

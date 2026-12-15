@@ -152,7 +152,10 @@ export function useHealthData(days) {
   return { ...state, refresh }
 }
 
-/** Load the health metric timeline for one day window. */
+/** The timeline's live polling period while the page is visible. */
+export const TIMELINE_REFRESH_MS = 30_000
+
+/** Load the health metric timeline for one day window, polling while the tab is visible. */
 export function useTimelineData(days) {
   const [state, setState] = useState({ status: 'loading', data: null, error: null })
   const [revision, setRevision] = useState(0)
@@ -182,5 +185,33 @@ export function useTimelineData(days) {
       controller.abort()
     }
   }, [days, revision])
+  useEffect(() => {
+    /** @type {ReturnType<typeof setInterval> | null} */
+    let timer = null
+    const stop = () => {
+      if (timer !== null) {
+        clearInterval(timer)
+        timer = null
+      }
+    }
+    const start = () => {
+      stop()
+      timer = setInterval(() => setRevision(value => value + 1), TIMELINE_REFRESH_MS)
+    }
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop()
+        return
+      }
+      refresh()
+      start()
+    }
+    if (!document.hidden) start()
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [days, refresh])
   return { ...state, refresh }
 }
