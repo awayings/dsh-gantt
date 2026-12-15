@@ -246,16 +246,21 @@ delete a tarball you may want to roll back to.
 
 ## 5. Schema contract
 
-The database records its schema in `PRAGMA user_version` (currently **v10**).
+The database records its schema in `PRAGMA user_version` (currently **v15**).
 
 - A build refuses a file written by a newer build instead of writing to it:
-  `refusing to open …: schema v11 is newer than this build supports (v10); run the
+  `refusing to open …: schema v15 is newer than this build supports (v14); run the
   same release for the plugin and gantt-mcp`.
 - Migrations are idempotent and serialized, so the plugin and the sidecar can
   start together after an upgrade without double-migrating.
 - Therefore: upgrade both units in the same step (section 4.2), and roll back
   both units together if the old build predates the schema. The version-guard
   error is the signal that the two halves disagree.
+- A same-version tarball refresh does not re-extract `runtime/<v>` (section 4.1).
+  If the refreshed build changes `SCHEMA_VERSION`, the sidecar keeps refusing the
+  migrated database until the runtime is re-extracted or the version is bumped;
+  the [2026-12-15 restart record](notes/2026-12-15-schema-v15-restart.md) has the
+  evidence.
 - The message names both versions on purpose — quote it when reporting a
   deployment failure; it distinguishes "old code, new database" from a real
   data problem.
@@ -378,7 +383,7 @@ scripts, so the pre-SSH guard and audit log apply.
 | `401 unauthorized` | client and server tokens differ | re-run the client script; compare hashes |
 | `address already in use` on `18765` | leftover manual `gantt-mcp` on the node | stop it; the sidecar must own the port |
 | sidecar log `…: version: unbound variable` | stale `gantt-entrypoint` ConfigMap after an entrypoint fix | recreate the ConfigMap from `deploy/k3s/gantt-mcp-entrypoint.sh` |
-| `schema vN is newer than this build supports` | plugin and sidecar are different versions | install one release for both units |
+| `schema vN is newer than this build supports` | plugin and sidecar differ in `SCHEMA_VERSION`, including a same-version tarball rebuilt after a schema bump | install one build for both units; for the sidecar delete `runtime/<v>` (or bump the version) so the entrypoint re-extracts it (see [2026-12-15 record](notes/2026-12-15-schema-v15-restart.md)) |
 | `SQLITE_BUSY` | long write transaction elsewhere | retry; keep external transactions short |
 | Mac: `connection refused` | tailscale down, wrong address, or the firewall drops the packet | `tailscale status`, `curl http://100.83.77.65:18765/healthz` from the Mac |
 | tools missing in a client | old client, wrong transport, or Codex approval mode | require MCP `2025-06-18`; set `default_tools_approval_mode = "approve"` |

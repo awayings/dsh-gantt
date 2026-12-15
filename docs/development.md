@@ -431,9 +431,9 @@ blocked reason (`blocked_reason`, required whenever a write makes the task
 `blocked`), and `source` (`tracker` | `manual`). A unique index on `(kind, ref)` (where `ref <> ''`) is
 the import's upsert key. `tracks` and `nodes` stay as import snapshots, and
 `plan_blocks`/`day_plans` remain the time grid. The current schema version is
-**14** (`SCHEMA_VERSION` in `src/host/store/db.js`).
+**15** (`SCHEMA_VERSION` in `src/host/store/db.js`).
 
-The full data-layer table, the v2→v14 history, the per-version upgrade notes,
+The full data-layer table, the v2→v15 history, the per-version upgrade notes,
 and the copy/verify steps for an older database are in
 [schema-migrations.md](schema-migrations.md). The domain rationale is in
 [personal-task-system.md](personal-task-system.md).
@@ -580,7 +580,11 @@ Refreshing a tarball under the same version is a dev-stage shortcut, not an
 upgrade: the sidecar entrypoint skips the extract when `current` already points
 at `runtime/<v>`, so delete `runtime/<v>` (or bump the version) before the
 sidecar restarts — otherwise it logs `release <v> already installed` and keeps
-serving the old bytes.
+serving the old bytes. If the refreshed same-version tarball has a higher
+`SCHEMA_VERSION` than the still-extracted runtime, the sidecar refuses the
+migrated database and crash-loops until the runtime is re-extracted; the
+[2026-12-15 restart record](notes/2026-12-15-schema-v15-restart.md) documents
+this failure mode.
 
 ## Verification procedure
 
