@@ -72,9 +72,10 @@ describe('route registration', () => {
       }
       apply(ctx)
       expect(injected).toEqual([['systemPrompt'], ['tools'], ['agents']])
-      // No agents service: the base registrations plus the session-usage
-      // scanner — the notice drainer is simply absent.
-      expect(disposers).toHaveLength(6)
+      // No agents service: the base registrations, the session-usage scanner,
+      // and the two extra tool-registration effects (knowledge and dispatch) —
+      // the notice drainer is simply absent.
+      expect(disposers).toHaveLength(8)
       disposeAll(disposers)
     } finally {
       if (saved === undefined) delete process.env.DSH_GANTT_DB
@@ -106,8 +107,8 @@ describe('route registration', () => {
       }
       apply(ctx)
       // One more effect than the no-agents case: the notice drainer's disposer.
-      expect(disposers).toHaveLength(7)
-      expect(typeof disposers[6]).toBe('function')
+      expect(disposers).toHaveLength(9)
+      expect(typeof disposers[8]).toBe('function')
       disposeAll(disposers)
     } finally {
       if (saved === undefined) delete process.env.DSH_GANTT_DB

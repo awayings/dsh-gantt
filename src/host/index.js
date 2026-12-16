@@ -10,6 +10,8 @@ import { installPrompt } from './prompt.js'
 import { registerRoutes } from './routes/index.js'
 import { createSessionTitles } from './session-titles.js'
 import { registerTools } from './tools.js'
+import { registerKnowledgeTools } from './knowledge.js'
+import { registerDispatchTools } from './dispatch.js'
 import { startNotifyDrainer } from './notify.js'
 
 /** @typedef {import('./routes/http.js').GanttContext} GanttContext */
@@ -55,7 +57,11 @@ export function apply(ctx) {
     const onPrompt = promptCtx => installPrompt(promptCtx, store)
     ctx.inject(['systemPrompt'], onPrompt)
     /** @param {GanttContext} toolsCtx */
-    const onTools = toolsCtx => registerTools(toolsCtx, store, titles)
+    const onTools = (toolsCtx) => {
+      registerTools(toolsCtx, store, titles)
+      registerKnowledgeTools(toolsCtx, store)
+      registerDispatchTools(toolsCtx, store)
+    }
     ctx.inject(['tools'], onTools)
     // The dispatch-notice drain rides the live-agent registry: it steers one
     // lightweight message into the conversation that delegated a task when the
@@ -74,5 +80,7 @@ export function apply(ctx) {
     ctx.inject(['agents'], onAgents)
   } else {
     registerTools(ctx, store, titles)
+    registerKnowledgeTools(ctx, store)
+    registerDispatchTools(ctx, store)
   }
 }

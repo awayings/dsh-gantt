@@ -24,8 +24,8 @@ and its limits are in [compatibility.md](compatibility.md).
 | Task trajectory | `task_events` | `/trajectory`, `gantt_context` `## 任务轨迹（会话与轮次）`, right-rail panel |
 | Work sessions | `work_sessions` | Workbench tab, `/work` routes, assistant tools |
 | Operators | `agents` | Task write-back fields, completion reports, `/agents` |
-| Long-run knowledge | `knowledge_entries` | The `gantt-long-run` preset's knowledge pair |
-| Dispatch notices | `dispatch_notices` | The preset's delegation drainer (`notify.js`) |
+| Task knowledge | `knowledge_entries` | The globally registered knowledge pair and focus context |
+| Dispatch notices | `dispatch_notices` | The delegation drainer (`notify.js`) |
 | Usage telemetry | `usage_events` | Health page (`/api/gantt/health`), health report aggregation |
 | Change ledger | `change_events` | Timeline page (`/api/gantt/health/timeline`), boot provenance (`store/changes.js`) |
 | Tree-quality snapshots | `metric_snapshots` | Timeline page tree series, 08:00 scheduler and boot refresh |
@@ -58,7 +58,7 @@ that rule.
 Schema version 15 adds the append-only `change_events` table (which build went live when, and which checkout commits it carried: `kind` checking `version`/`commit`, a unique `(kind, ref)` index that makes re-recording the same build a no-op, `subject`, `at`, JSON `meta` carrying the parsed task point number) and the `metric_snapshots` table (one tree-quality row per task day, upserted by the 08:00 scheduler and every boot). Both are created by the unconditional `CREATE_SCHEMA` pass and the migration only bumps `PRAGMA user_version` to 15, touching no existing row; a completion marker instead reads `task_events` live, so a deleted task simply stops contributing markers. Schema version 14 adds the append-only `usage_events` table behind the health monitor (`kind`, `tool`, `session_id`, `turn`, `task_id`, `result`, `meta`, `created_at`, plus session/kind indexes). It has no foreign key to `tasks`, so aggregates survive task deletion; the unconditional `CREATE_SCHEMA` pass creates it at open and the migration only bumps `PRAGMA user_version` to 14, touching no existing row. Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
 numbers derive from; schema version 11 adds the `dispatch_notices` ledger behind the remote
 completion notice; schema version 10 adds the `knowledge_entries` table behind
-the gantt-long-run preset's knowledge pair; schema version 9 adds the task
+the knowledge tool pair; schema version 9 adds the task
 `tags` column (a JSON array of manual labels); version 8 adds the task
 write-back columns `operator_id`, `completed_by_id`, and `report` plus the
 `agents` operator registry; version 7 widens the task status vocabulary with

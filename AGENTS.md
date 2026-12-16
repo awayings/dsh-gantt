@@ -17,20 +17,22 @@ by a local SQLite database and an authenticated JSON API.
   tree/brief/context/chain/overview helpers; `clock.js` resolves task-day dates; `daily/`
   builds the daily report; `tools.js` declares the eight assistant tools (`gantt_search`
   built in `tool-search.js`, completion-window lookup in `store/completions.js`) and
-  records provenance; `knowledge.js` declares the knowledge pair only the gantt-long-run
-  preset registers; `dispatch.js` declares the preset's delegation pair
-  (`gantt_agents`, `gantt_delegate`) over an endpoint-scheme transport table
+  records provenance; `knowledge.js` declares the knowledge pair and
+  `dispatch.js` declares the delegation pair (`gantt_agents`,
+  `gantt_delegate`); the host entry registers both globally for every
+  conversation, while a profile's toolbox layer may defer them;
+  `dispatch.js` sits over an endpoint-scheme transport table
   whose ssh entry (`dispatch-ssh.js`) rides `remote.js`/`remote-guard.js` (the
   shared guarded-SSH mechanics the manual `scripts/remote-exec.mjs` CLI also
   uses; a daemon transport that connects back to the server is planned);
   `notify.js` drains completed dispatch notices by steering the delegating
   conversation through the live `agents` service;
   `dispatch-skill.js` registers the packaged dispatch manual
-  (`skills/gantt-dispatch-flow/SKILL.md`) as a bundled skill in the same preset
-  layer, so the manual ships with the plugin tarball, only gantt-long-run
-  conversations ever list it, and a same-named local skill outranks it;
-  `long-run.js` is that preset's plugin entry (declared in
-  `cordis.patch.yml`); `mcp.js` is the external-agent JSON-RPC server behind
+  (`skills/gantt-dispatch-flow/SKILL.md`) as a bundled skill in the gantt-long-run
+  preset's layer, so the manual ships with the plugin tarball, only that preset
+  lists it, and a same-named local skill outranks it; `long-run.js` is that
+  preset's plugin entry (declared in `cordis.patch.yml`) and registers only
+  that skill; `mcp.js` is the external-agent JSON-RPC server behind
   `bin/gantt-mcp.js`. Four facades keep the public surface stable for tests.
 - Client `src/client/`: ESM modules (plugin entry, Gantt/Today/Trends pages,
   the right-rail `panel` tab and `gantt-work` workbench tab, work-mode navigation,
@@ -49,8 +51,8 @@ by a local SQLite database and an authenticated JSON API.
   `change_events` is the boot-stamped version/commit ledger and
   `metric_snapshots` one tree-quality row per task day, both behind the
   metric timeline page;
-  `knowledge_entries` is the long-run preset's judgment store, task-linked and
-  unlinked (never deleted) when its task goes. Details in
+  `knowledge_entries` is the task-judgment store, task-linked and unlinked
+  (never deleted) when its task goes. Details in
   `docs/personal-task-system.md`.
 - Harness behavior: read the installed `@deepseek-ai/dsh` package under
   `/data/app/node_modules/@deepseek-ai/` (`README.*`, `lib/`) before deciding

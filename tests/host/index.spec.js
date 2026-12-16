@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { apply } from '../../src/host/index.js'
+import { DISPATCH_TOOL_NAMES } from '../../src/host/dispatch.js'
+import { KNOWLEDGE_TOOL_NAMES } from '../../src/host/knowledge.js'
+import { TOOL_NAMES } from '../../src/host/tools.js'
 import { ROUTES, createContext, invoke } from '../helpers/host.js'
 
 const saved = process.env.DSH_GANTT_DB
@@ -41,6 +44,26 @@ describe('plugin entry', () => {
     )).toBe(true)
     expect(result.payload.series.metrics.treeTotal.at(-1)).toBe(0)
     expect(result.payload.series.metrics.doneWhenCoverage.at(-1)).toBe(null)
+    for (const dispose of disposers) dispose()
+  })
+
+  it('registers the task, knowledge, and delegation tools for every conversation', () => {
+    const tools = fakeTools()
+    const { disposers } = boot({ tools })
+    expect(tools.definitions.map(definition => definition.name)).toEqual([
+      TOOL_NAMES.context,
+      TOOL_NAMES.search,
+      TOOL_NAMES.decompose,
+      TOOL_NAMES.update,
+      TOOL_NAMES.track,
+      TOOL_NAMES.createTask,
+      TOOL_NAMES.capture,
+      TOOL_NAMES.suggestLanding,
+      KNOWLEDGE_TOOL_NAMES.save,
+      KNOWLEDGE_TOOL_NAMES.query,
+      DISPATCH_TOOL_NAMES.agents,
+      DISPATCH_TOOL_NAMES.delegate,
+    ])
     for (const dispose of disposers) dispose()
   })
 

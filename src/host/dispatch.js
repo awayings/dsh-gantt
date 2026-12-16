@@ -1,15 +1,16 @@
-// Remote delegation tools for the gantt-long-run preset. The MCP worker
-// surface already lets an external agent register itself with its
-// capabilities; this pair gives the dispatcher the other direction. The
-// dispatcher lists the registry (`gantt_agents`) to decide who can take a
-// task, then `gantt_delegate` claims the task's operator field, builds a
-// self-contained brief, and hands it to the transport the agent's endpoint
-// scheme selects — today SSH through the agent's registered headless command
-// (`dispatch-ssh.js`); a daemon transport, where an agent-side daemon holds
-// its own outbound connection to the gantt server, is planned as a second
-// table entry. The tool returns after the transport's launch ack: the remote
-// worker reports results itself through the MCP surface, so the dispatch
-// conversation stays thin and never babysits a connection.
+// Remote delegation tools registered by the host plugin for every
+// conversation. The MCP worker surface already lets an external agent
+// register itself with its capabilities; this pair gives any conversation the
+// other direction. A conversation lists the registry (`gantt_agents`) to
+// decide who can take a task, then `gantt_delegate` claims the task's operator
+// field, builds a self-contained brief, and hands it to the transport the
+// agent's endpoint scheme selects — today SSH through the agent's registered
+// headless command (`dispatch-ssh.js`); a daemon transport, where an
+// agent-side daemon holds its own outbound connection to the gantt server, is
+// planned as a second table entry. The tool returns after the transport's
+// launch ack: the remote worker reports results itself through the MCP
+// surface, so the delegating conversation stays thin and never babysits a
+// connection.
 
 import { spawn } from 'node:child_process'
 import { dirname, join } from 'node:path'
@@ -317,9 +318,9 @@ export function dispatchToolDefinitions(store, options = {}) {
 }
 
 /**
- * Register the delegation tools on the calling scope's tools service. The
- * preset keeps working without that service (unit harnesses, headless
- * profiles), so a missing service is not an error.
+ * Register the delegation tools on the calling scope's tools service. A host
+ * without that service (unit harnesses, headless profiles) keeps working, so
+ * a missing service is not an error.
  * @param {{ get?: (name: string) => unknown, effect?: (fn: () => () => void, hint?: string) => unknown }} ctx
  * @param {GanttStore} store
  * @param {DispatchOptions} [options]
@@ -338,6 +339,6 @@ export function registerDispatchTools(ctx, store, options = {}) {
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
       for (const dispose of disposers) dispose()
-    }, 'gantt long-run: dispatch tools')
+    }, 'gantt: dispatch tools')
   }
 }

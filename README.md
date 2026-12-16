@@ -114,7 +114,7 @@ pnpm run deploy --uninstall     # 从 profile 移除 bundle
 
 ### 甘特长城 preset 简述
 
-安装本 bundle 同时会声明第二个 agent preset——**甘特长城**（`gantt-long-run`），用于轻量派单会话：persona 自足完整（派单协议本身就是整个系统提示词，host 任务协议不绑定这些会话）；每轮把落点判定收口成三种之一——用户点名的挂现有任务、落点下新建子任务、闲聊直接回答；定位前先 `gantt_knowledge_query` 查同类请求的历史判定，判定后 `gantt_knowledge_save` 沉淀经验；执行交给能力匹配的注册远程 Agent（`gantt_delegate`，SSH 派发自包含简报、不等结果）或本地标准模式 subagent（`gantt_execute`）。知识对与派发对只在该 preset 可见；分发者操作手册以 bundled skill 随插件包分发（`skills/gantt-dispatch-flow/SKILL.md`），同样只挂在该 preset 层。详见下文「甘特长城 preset」节与 [docs/long-run-persona.md](docs/long-run-persona.md)。
+安装本 bundle 同时会声明第二个 agent preset——**甘特长城**（`gantt-long-run`），用于轻量派单会话：persona 自足完整（派单协议本身就是整个系统提示词，host 任务协议不绑定这些会话）；每轮把落点判定收口成三种之一——用户点名的挂现有任务、落点下新建子任务、闲聊直接回答；定位前先 `gantt_knowledge_query` 查同类请求的历史判定，判定后 `gantt_knowledge_save` 沉淀经验；执行交给能力匹配的注册远程 Agent（`gantt_delegate`，SSH 派发自包含简报、不等结果）或本地标准模式 subagent（`gantt_execute`）。知识对与派发对已由 host 全局注册，任何会话都可用；部署里的 toolbox 收纳层（如 dsh-lazy-tools）默认把 gantt 前缀工具折叠为按需加载。分发者操作手册以 bundled skill 随插件包分发（`skills/gantt-dispatch-flow/SKILL.md`），仍只挂在该 preset 层。详见下文「甘特长城 preset」节与 [docs/long-run-persona.md](docs/long-run-persona.md)。
 
 ## 数据源
 
@@ -253,7 +253,7 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 ## 模型工具
 
-插件注册给模型的全部工具分三组。
+插件注册给模型的全部工具分三组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。
 
 ### 每会话八件套（host 注册）
 
@@ -272,9 +272,9 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 
 无聚焦会话的落地判定（落点分类器）在 [docs/landing-attribution.md](docs/landing-attribution.md)：整树打分 + 子/兄规则 + 两轮落账，改判定必须过回放门禁。
 
-### 知识库工具对（gantt-long-run preset 专属）
+### 知识库工具对（host 全局注册）
 
-只在该 preset 的 tools 层注册，普通会话看不到。知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久：
+与八件套注册在同一个 host tools 服务上，所有会话可用；默认由 profile 的 toolbox 收纳层按需加载（`dsh-lazy-tools` 的 `gantt` 组默认 lazy）。知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久：
 
 | 工具 | 说明 |
 | --- | --- |
@@ -283,7 +283,9 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 
 知识只进库表、不留在对话里——派单会话长期跑而上下文不膨胀，靠的就是这条。
 
-### 派发工具对（gantt-long-run preset 专属）
+### 派发工具对（host 全局注册）
+
+与八件套同一 tools 服务全局注册；默认同样折叠在 toolbox 里按需加载。
 
 | 工具 | 说明 |
 | --- | --- |
@@ -348,7 +350,7 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 - **远程 Agent**：`gantt_agents` 列出 MCP 注册的操作者及各自能力；`gantt_delegate` 认领任务的操作者，把简报经其登记的 `dispatch:` 命令走 SSH 转发——与 `scripts/remote-exec.mjs` 同一守卫与审计日志——拿到启动 ack 即返回，远端 worker 自己经 gantt MCP 面上报结果。`report_completion` 或 done/blocked/cancelled 的 `update_task` 落库时，插件在本进程内把一条轻量通知（点号+状态，不含报告正文）steer 进分发会话：分发会话无需等下一轮 `gantt_context` 才看到变化，醒来后照旧读轨迹转告用户；状态权威始终在任务树与轨迹里。
 - **本地兜底**：`gantt_execute` 委派工具派给标准模式 subagent（`agentPreset: standard`，无模型可见覆盖），执行落在带全量工具集与任务协议的 subagent 上。
 
-领域知识在远端时，也可让远程 Agent 只拆解（`goal=decompose`）。派发简报——用户原话、30 字内路由注记、相关链接——存进子任务的 `description`，工作台按 markdown 渲染；简报同时写明读文件纪律：不要求通读大源码/文档，先 grep 定位再按 offset/limit 分段读（单次 ≤200 行），避免整读内容驻留执行者上下文并在之后每一步重发；prompt 引用它：没有任何机制把任务自动注入执行者——本地 executor 虽带 host 任务工具、远端 worker 走 gantt MCP，但都得先被告知是哪个任务，简报自包含才不依赖它们主动拉取。本机 subagent 的完成通知由宿主自动投回派单会话；远端只回启动 ack，结果经 gantt MCP 写回任务树、从轨迹里看。知识对与派发对只在本 preset 可见；每条知识存同一 SQLite 库（`knowledge_entries`），关联落点任务，任务没了也只解绑、永不删行。分发者每轮操作手册以技能形式随包分发（`skills/gantt-dispatch-flow/SKILL.md`，`src/host/dispatch-skill.js` 注册为 bundled skill）：只在甘特长城会话的技能目录出现，标准会话与其他 preset 一律不列出；安装插件即得、无需每台机拷贝，用户或项目里的同名技能优先于包内版。派单者原样转达收尾报告、对 executor 交回的东西重新定位。persona 镜像在 [docs/long-run-persona.md](docs/long-run-persona.md) 供阅读，`tests/host/preset.spec.js` 逐字节 pin 住。
+领域知识在远端时，也可让远程 Agent 只拆解（`goal=decompose`）。派发简报——用户原话、30 字内路由注记、相关链接——存进子任务的 `description`，工作台按 markdown 渲染；简报同时写明读文件纪律：不要求通读大源码/文档，先 grep 定位再按 offset/limit 分段读（单次 ≤200 行），避免整读内容驻留执行者上下文并在之后每一步重发；prompt 引用它：没有任何机制把任务自动注入执行者——本地 executor 虽带 host 任务工具、远端 worker 走 gantt MCP，但都得先被告知是哪个任务，简报自包含才不依赖它们主动拉取。本机 subagent 的完成通知由宿主自动投回派单会话；远端只回启动 ack，结果经 gantt MCP 写回任务树、从轨迹里看。知识对与派发对现在是 host 全局工具，所有会话可用；每条知识存同一 SQLite 库（`knowledge_entries`），关联落点任务，任务没了也只解绑、永不删行。分发者每轮操作手册以技能形式随包分发（`skills/gantt-dispatch-flow/SKILL.md`，`src/host/dispatch-skill.js` 注册为 bundled skill）：只在甘特长城会话的技能目录出现，标准会话与其他 preset 一律不列出；安装插件即得、无需每台机拷贝，用户或项目里的同名技能优先于包内版。派单者原样转达收尾报告、对 executor 交回的东西重新定位。persona 镜像在 [docs/long-run-persona.md](docs/long-run-persona.md) 供阅读，`tests/host/preset.spec.js` 逐字节 pin 住。
 
 ## 验证与质量门禁
 
@@ -402,13 +404,13 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
 | `src/host/tools.js` | 八件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
 | `src/host/telemetry.js` | 助手工具使用遥测：会话/轮次提取与 `noteUsage` / `noteClassification` / `noteResolution` 记录辅助 |
-| `src/host/knowledge.js` | preset 专属知识对（`gantt_knowledge_save` / `gantt_knowledge_query`） |
-| `src/host/dispatch.js` | preset 专属派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |
+| `src/host/knowledge.js` | host 全局注册的知识对（`gantt_knowledge_save` / `gantt_knowledge_query`） |
+| `src/host/dispatch.js` | host 全局注册的派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |
 | `src/host/notify.js` | 远程完成通知排空：定时把补全的 `dispatch_notices` 以一条轻量消息 steer 进分发会话（`agents` 服务，at-least-once + 过期清扫） |
 | `src/host/dispatch-ssh.js` | SSH 派发 transport：解析 Agent 的 `ssh://` endpoint 与 `dispatch:` 命令，守卫下转发一条简报 |
 | `src/host/dispatch-skill.js` | preset 专属分发手册技能：把包内 `skills/gantt-dispatch-flow/SKILL.md` 注册为 bundled skill（安装即分发，同名用户/项目副本优先） |
 | `src/host/remote.js` / `remote-guard.js` | 共享 SSH 转发机制与破坏性命令安全门，`dispatch.js` 与手工 `scripts/remote-exec.mjs` CLI 同用 |
-| `src/host/long-run.js` | 甘特长城 preset 的插件入口（`cordis.patch.yml` 行挂载） |
+| `src/host/long-run.js` | 甘特长城 preset 的插件入口（`cordis.patch.yml` 行挂载）：只注册该 preset 的分发手册技能 |
 | `src/host/mcp.js` + `bin/gantt-mcp.js` | 外部 Agent JSON-RPC 服务器与其 CLI（stdio 或可选 HTTP） |
 | `src/client/` | 浏览器 ESM：插件入口、页面（`gantt` / `today` / `health` / `trend` / 右栏 `panel` / 工作台 `workbench`）、工作模式导航（`work-nav`）、标签行（`label-filter`）、拖条（`bar-drag`）、markdown 渲染（`markdown.js`，全 UI 唯一入口）、对话框（`dialogs/` 含灵感捕捉 `capture`）、会话活动（`session-status`）、新窗交接（`session-window`）、激活页恢复（`panel-session`）、页面状态恢复（`page-state`）、`i18n/`、styles |
 | `src/shared/vocabulary.js` | 双半区共用的状态词表 |

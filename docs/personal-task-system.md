@@ -694,9 +694,10 @@ user's words into a located task and a delegated execution, nothing else.
   protocol is the entire system prompt; the host task-protocol section never
   binds these sessions, and the dispatcher keeps each round lean by pulling the
   tree through `gantt_context` instead of carrying injected context.
-- **Tools.** The host's six task tools, `web_search`/`web_fetch`, the knowledge
-  pair, and one delegation tool. There is no shell, filesystem, or editing
-  surface: the dispatcher never executes.
+- **Tools.** The host's eight task tools, the knowledge pair, the delegation
+  pair, `web_search`/`web_fetch`, and one local executor tool
+  (`gantt_execute`). There is no shell, filesystem, or editing surface: the
+  dispatcher never executes.
 - **The round.** Locate the landing task: the decision closes into one of three
   outcomes — attach to an existing task (only when the user points at it
   explicitly; a similar subject is a new request, and an open subtask that
@@ -724,13 +725,12 @@ user's words into a located task and a delegated execution, nothing else.
   (`gantt_knowledge_query`) reads them back by keyword, linked task, kind, or
   tag, newest first. Entries are task-linked, and deleting the task clears the
   link instead of the row: a lesson outlives the task it was learned on. The
-  pair registers only inside the preset's tools layer, so ordinary
-  conversations never see it.
+  pair and the delegation pair are globally registered host tools, so ordinary
+  conversations can use them too; a profile's toolbox layer may defer them.
 
-The preset plugin (`src/host/long-run.js`) opens its own store handle to the
-shared database — WAL and the busy timeout let it sit beside the host plugin's
-connection the same way the gantt-mcp sidecar's does — and it never starts the
-08:00 scheduler, which stays owned by the host plugin.
+The preset plugin (`src/host/long-run.js`) registers only the preset-scoped
+dispatch manual skill; the host plugin owns the shared store connection and
+the 08:00 scheduler.
 
 ## Day plans and the Today page
 

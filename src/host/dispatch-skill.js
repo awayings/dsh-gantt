@@ -5,7 +5,7 @@
 // directory — while the base composition's `dsh-tool-skill` consumer surfaces
 // the catalog entry and the `skill` tool loads the body on demand. Only the
 // gantt-long-run preset composes the plugin that registers this provider
-// (`long-run.js`, the preset row's gantt-knowledge mount), so standard
+// (`long-run.js`, the preset row's gantt-dispatch-skill mount), so standard
 // conversations and every other preset never list the manual; the host plugin
 // never touches the skills seam. The packaged candidate carries the bundled
 // rank, so a user or project copy of the same name always outranks the

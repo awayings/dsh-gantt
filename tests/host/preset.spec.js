@@ -1,8 +1,9 @@
 // The bundle's composition contract: the Loader row that declares the
 // gantt-long-run preset must wire the mode exactly as designed — a complete
-// dispatcher persona, the scoped knowledge plugin, web tools, one delegation
-// tool pinned to the standard preset with no model-facing allowlist, and
-// compaction. A renamed or drifted key would not fail at parse time; the mode
+// dispatcher persona, the scoped dispatch-skill plugin, web tools, one
+// delegation tool pinned to the standard preset with no model-facing
+// allowlist, and compaction. A renamed or drifted key would not fail at parse
+// time; the mode
 // would just silently lose a capability at activation, so the strings are
 // pinned here. The persona block is also pinned byte-for-byte to its readable
 // mirror in docs/long-run-persona.md.
@@ -46,7 +47,7 @@ describe('gantt-long-run preset wiring', () => {
     expect(patch).not.toContain('{{')
   })
 
-  it('mounts the scoped knowledge plugin and pins children to the standard preset', () => {
+  it('mounts the scoped skill plugin and pins children to the standard preset', () => {
     expect(manifest.exports['./long-run']).toBe('./src/host/long-run.js')
     expect(patch).toContain("name: '@local/dsh-gantt/long-run'")
     expect(patch).toContain('provider: spawn')

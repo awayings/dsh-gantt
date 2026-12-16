@@ -1,8 +1,7 @@
-// Knowledge tools for the gantt-long-run preset. Unlike the six task tools in
-// tools.js, which the host plugin registers for every conversation, these two
-// register only inside the preset's tools layer: a long-run dispatcher saves
-// and queries its task-location judgments here, and standard conversations
-// never see the pair. The tools write through the store facade (no sandboxed
+// Knowledge tools registered by the host plugin for every conversation. A
+// dispatcher saves and queries its task-location judgments here, and ordinary
+// task conversations use the same knowledge store as their focus context
+// pulls entries in. The tools write through the store facade (no sandboxed
 // file or shell work), so they need no approval.
 
 import { flattenTree } from './tree.js'
@@ -149,9 +148,9 @@ export function knowledgeToolDefinitions(store) {
 }
 
 /**
- * Register the knowledge tools on the calling scope's tools service. The
- * preset keeps working without that service (unit harnesses, headless
- * profiles), so a missing service is not an error.
+ * Register the knowledge tools on the calling scope's tools service. A host
+ * without that service (unit harnesses, headless profiles) keeps working, so
+ * a missing service is not an error.
  * @param {{ get?: (name: string) => unknown, effect?: (fn: () => () => void, hint?: string) => unknown }} ctx
  * @param {GanttStore} store
  * @returns {void}
@@ -169,6 +168,6 @@ export function registerKnowledgeTools(ctx, store) {
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
       for (const dispose of disposers) dispose()
-    }, 'gantt long-run: knowledge tools')
+    }, 'gantt: knowledge tools')
   }
 }

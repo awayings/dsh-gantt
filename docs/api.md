@@ -19,7 +19,7 @@ origin allowlist is involved.
   per-conversation `focus` rows, the append-only `task_events` trajectory, the
   `work_sessions` mapping from a task to its dedicated main conversation, the
   `agents` operator registry, each task's `tags` label array, the
-  `knowledge_entries` store behind the gantt-long-run preset's knowledge pair,
+  `knowledge_entries` store behind the globally registered knowledge pair,
   and the `dispatch_notices` ledger behind remote completion notices.
   The domain model is in [personal-task-system.md](personal-task-system.md);
   the schema history in [schema-migrations.md](schema-migrations.md) and

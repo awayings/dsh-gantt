@@ -1,14 +1,18 @@
 # Two rows: the host gantt plugin, and the gantt-long-run agent preset the
 # bundle declares for the roster.
 #
-# The host row is unchanged in shape: one SQLite store, the routes, the six
-# task tools, and the task protocol sections, for every conversation.
+# The host row is unchanged in shape: one SQLite store, the routes, the eight
+# task tools, the knowledge pair, the delegation pair, and the task protocol
+# sections, for every conversation. The dispatch pair and knowledge pair are
+# ordinary host tools; a profile that wants them out of the always-on prompt
+# defers them through its toolbox layer (the standard deployment's
+# dsh-lazy-tools keeps the whole gantt group lazy by default).
 #
 # The preset row composes the lightweight dispatch mode (甘特长城). Its persona
 # is complete, so a dispatch conversation carries no other prompt section —
 # the host task protocol never binds it. Its visible tools are the host gantt
-# pair, the knowledge tools and the delegation pair from ./long-run, web
-# search and fetch, and one delegation tool pinned to the standard preset:
+# tools (including the knowledge and delegation pairs), web search and fetch,
+# and one delegation tool pinned to the standard preset:
 # the dispatcher locates and shapes work, then hands execution to a
 # registered remote agent when one has the capability (gantt_delegate, via
 # the agent's own registered dispatch command) or to a standard-mode subagent
@@ -46,7 +50,7 @@
                 - 落点拿不准且影响判定时，向用户提一个具体的问题，不要猜。
                 - 派发不是等待，也不代收结果，两条通道回程不同：本机 subagent 的完成通知由宿主自动投递回本会话；远程 Agent 只回启动确认，完成后自己经 gantt MCP 写回任务树（update_task / report_completion / decompose_task），你在任务轨迹里看到它的上报（或写回触发的完成通知）后再转告用户。转告照抄执行者上报的结论，它说完成才算完成，不要自己加工成新的技术判断。
                 - 执行者把任务标成 blocked 或 cancelled 且理由是落点不对时，把这轮请求当新候选重新定位，不要塞回原处。
-          - id: gantt-knowledge
+          - id: gantt-dispatch-skill
             name: '@local/dsh-gantt/long-run'
           - id: tool-web
             name: '@deepseek-ai/dsh-tool-web'

@@ -122,6 +122,12 @@ symbols, never bundle line numbers.
    deleted. Every tool write also appends to `task_events` with the session id
    and turn index, so task history is traceable without a separate logging call;
    the optional `summary` argument becomes the event detail.
+   The same host entry registers the knowledge pair (`gantt_knowledge_save`,
+   `gantt_knowledge_query`) and the delegation pair (`gantt_agents`,
+   `gantt_delegate`) on that global tools service, so every conversation can
+   use them; a profile's toolbox layer can defer any of them (the standard
+   deployment's `dsh-lazy-tools` keeps the whole `gantt` group lazy). The
+   dispatch manual skill remains scoped to the `gantt-long-run` preset.
 9. **Right-rail tab (client).** The conversation sidebar is provided by the
    optional `dsh-better-sidebar` plugin. `src/client/index.js` injects
    `betterSidebar` with `ctx.inject(['betterSidebar'], …)` and calls
