@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ROUTES, bootPlugin, disposeAll, invoke } from '../helpers/host.js'
 import { healthRoute, timelineRoute } from '../../src/host/routes/health.js'
 import { GanttStore } from '../../src/host/store.js'
+import { todayIso } from '../../src/host/clock.js'
 
 let boot
 
@@ -145,11 +146,12 @@ describe('GET /api/gantt/health/timeline', () => {
   it('passes scanned model usage and recall rollups into the timeline read model', async () => {
     const store = new GanttStore(':memory:')
     try {
+      const day = todayIso()
       const daily = vi.fn(async () => ({
-        '2026-12-15': { fast: { input: 25, read: 75, write: 0 } },
+        [day]: { fast: { input: 25, read: 75, write: 0 } },
       }))
       const recall = vi.fn(async () => ({
-        '2026-12-15': { ganttSessions: 2, fallbackSessions: 1 },
+        [day]: { ganttSessions: 2, fallbackSessions: 1 },
       }))
       const response = await timelineRoute.fetch(new Request('http://localhost/api/gantt/health/timeline?days=1'), /** @type {any} */ ({
         store,
