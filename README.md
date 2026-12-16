@@ -35,7 +35,7 @@
 
 ### 会话助手协议
 
-原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` 之一收尾，保证轨迹与实际工作不脱节。
+原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` / `gantt_capture` 之一收尾，保证轨迹与实际工作不脱节。
 
 ### 健康检查
 
@@ -253,7 +253,7 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 ## 模型工具
 
-插件注册给模型的全部工具分三组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。
+插件注册给模型的全部工具共 12 个，分三组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。逐项参数与返回、标准流程、闭环关系和不覆盖的边界见 [docs/tools.md](docs/tools.md)。
 
 ### 每会话八件套（host 注册）
 
@@ -296,7 +296,7 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 
 ### MCP 工具（外部 Agent）
 
-`gantt-mcp` 服务器给外部编码工具暴露十二个工具——`register_agent` / `list_agents` / `list_ready_tasks` / `search_tasks` / `get_tree_overview` / `get_task_context` / `create_task` / `decompose_task` / `update_task` / `track_task` / `report_completion` / `get_worker_guide`——参数与返回 schema 见 [docs/mcp.md](docs/mcp.md)。
+`gantt-mcp` 服务器给外部编码工具暴露十三个工具——`register_agent` / `list_agents` / `list_ready_tasks` / `search_tasks` / `suggest_landing` / `get_tree_overview` / `get_task_context` / `create_task` / `decompose_task` / `update_task` / `track_task` / `report_completion` / `get_worker_guide`——参数与返回 schema 见 [docs/mcp.md](docs/mcp.md)。
 
 ## JSON API
 
@@ -337,7 +337,7 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 
 终端 `curl` 需要页面的会话 cookie：打开 `dsh web` 打印的带 token URL 一次，再从浏览器 DevTools 的已鉴权请求里抄 `Cookie` 请求头。把 cookie 当凭据对待。
 
-插件本身不调 LLM：原生会话模型经上面的助手工具读写任务。完整请求/响应示例、字段表、focus、工具参数与错误码见 [docs/api.md](docs/api.md)。
+插件本身不调 LLM：原生会话模型经上面的助手工具读写任务。12 个工具的参数、返回、收尾协议与闭环见 [docs/tools.md](docs/tools.md)；HTTP 请求/响应、字段表、focus 路由与错误码见 [docs/api.md](docs/api.md)。
 
 ## MCP 服务器
 
@@ -423,7 +423,8 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 - [docs/README.md](docs/README.md) — 文档索引
 - [docs/development.md](docs/development.md) — 环境搭建、工具链、门禁、验证
 - [docs/api.md](docs/api.md) — JSON API 参考
-- [docs/mcp.md](docs/mcp.md) — MCP 服务器、传输、十二个工具、排障
+- [docs/tools.md](docs/tools.md) — 12 个模型工具的参数、返回、闭环流程与边界
+- [docs/mcp.md](docs/mcp.md) — MCP 服务器、传输、十三个工具、排障
 - [docs/worker-flow.md](docs/worker-flow.md) — 外部 worker 如何经 MCP 拉上下文、拆解、收尾
 - [docs/deployment.md](docs/deployment.md) — 插件与 MCP sidecar 的 k3s 同 Pod 部署、升级/回滚、schema 契约、Claude Code / Codex 客户端
 - [docs/remote-exec.md](docs/remote-exec.md) — 守卫式 SSH 包装：规则、审计日志、测试

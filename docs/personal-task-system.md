@@ -544,7 +544,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-eight assistant tools to the host; a conversation model reads the focused task
+twelve assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 
@@ -635,7 +635,7 @@ results, and captured ideas straight into the tree.
   to the harness and the conversation.
 
 The route contracts are in [api.md](api.md#focus-one-task),
-[api.md](api.md#task-trajectory), and [api.md](api.md#assistant-tools). For how
+[api.md](api.md#task-trajectory), and [tools.md](tools.md#assistant-tools). For how
 these surfaces sit inside one complete model request — alongside AGENTS.md,
 memory, skills, and harness snapshots — see [model-context.md](model-context.md).
 
@@ -670,8 +670,8 @@ optional `systemPrompt` service is present:
   conversation is its task's content-dedicated main conversation, that the
   session id and turn are recorded automatically, and that every round must
   close with exactly one of `gantt_track`, `gantt_update_task`,
-  `gantt_decompose`, or `gantt_create_task` — a text-only round ending is not
-  allowed;
+  `gantt_decompose`, `gantt_create_task`, or `gantt_capture` — a text-only
+  round ending is not allowed;
 - a dynamic runtime context, `gantt:focus`, order `530`, is emitted only while
   the conversation has a focused task and contains the focused ancestor chain
   (ref, title, kind, status, `doneWhen`), the focus detail (including the task

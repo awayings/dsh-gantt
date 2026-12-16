@@ -67,7 +67,8 @@ by a local SQLite database and an authenticated JSON API.
 (supported DSH set, seams, rules, limits) — rewrite it, never append a release
 log; `schema-migrations.md` owns schema history; `runbooks/dsh-upgrade.md` owns
 re-verification; `notes/` holds dated append-only records; `development.md`,
-`api.md`, and `mcp.md` own setup, routes, and the worker surface. `docs/` is
+`api.md`, `tools.md`, and `mcp.md` own setup, routes, the assistant tool
+surface, and the worker surface. `docs/` is
 lowercase and links stay valid; language per Rules (Chinese `README.md`,
 English `docs/` pages unless a task rewrites them).
 

@@ -127,7 +127,9 @@ symbols, never bundle line numbers.
    `gantt_delegate`) on that global tools service, so every conversation can
    use them; a profile's toolbox layer can defer any of them (the standard
    deployment's `dsh-lazy-tools` keeps the whole `gantt` group lazy). The
-   dispatch manual skill remains scoped to the `gantt-long-run` preset.
+   dispatch manual skill remains scoped to the `gantt-long-run` preset. The
+   complete inventory, arguments, returns, and closed-loop flows are in
+   [tools.md](tools.md).
 9. **Right-rail tab (client).** The conversation sidebar is provided by the
    optional `dsh-better-sidebar` plugin. `src/client/index.js` injects
    `betterSidebar` with `ctx.inject(['betterSidebar'], …)` and calls

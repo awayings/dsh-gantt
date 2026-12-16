@@ -266,7 +266,7 @@ Follow these rules so a new field reaches every surface consistently:
    assembled runtime context through a real store. If the field also changes the
    tool result, assert it there once and rely on the shared renderer elsewhere.
 6. **Document it.** Update this file's field table and, when the public contract
-   changes, the `gantt_context` paragraph in [api.md](api.md#gantt_context) and
+   changes, the `gantt_context` paragraph in [tools.md](tools.md#gantt_context) and
    the summary in
    [personal-task-system.md](personal-task-system.md#task-trajectory-and-protocol-context).
    English only, links kept valid.
