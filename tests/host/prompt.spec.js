@@ -85,7 +85,7 @@ describe('task protocol section', () => {
     expect(PROTOCOL_SECTION).toContain('## 甘特图任务协议')
     expect(PROTOCOL_SECTION).toContain('必须以一次甘特写工具调用落账')
     expect(PROTOCOL_SECTION).toContain('不能只回文字结束')
-    for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task']) {
+    for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task', 'gantt_capture']) {
       expect(PROTOCOL_SECTION).toContain(tool)
     }
   })
