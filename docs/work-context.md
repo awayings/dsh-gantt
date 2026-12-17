@@ -65,6 +65,16 @@ focus — DSH then materializes no snapshot. With a focus it emits:
 - {action} · 会话 {label} · 第 {turn} 轮 · {at}：{detail}
 ```
 
+The whole block is capped at 6000 code points (the owner-confirmed 6000-token
+budget, counted one code point per unit as a conservative proxy). When the full
+render exceeds the cap, priority is: focus detail and ancestor chain, the
+bounded knowledge section, the recent trajectory, then the direct-child list.
+The child list is trimmed first and names the omitted count
+(`…另有 N 个直接子任务，完整列表见 gantt_context`); a trimmed block ends with
+`> 聚焦块已按 6000 字符预算裁剪；完整上下文用 gantt_context 读取。`. An oversized
+description is clipped before the other focus fields; the untrimmed detail and
+the full child list remain available through `gantt_context`.
+
 The chain section repeats each ancestor's `doneWhen` under its row and marks the
 focused row with `当前聚焦`; it is built by walking `parentId` up to the root
 (`renderFocusChain` in `src/host/tree/chain.js`) and stops on a parent cycle.

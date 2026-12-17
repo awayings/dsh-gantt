@@ -26,7 +26,7 @@ and contributes tool schemas to the second:
 | --- | --- | --- |
 | System prompt sections | One `system/message` surface node, assembled by ascending `order` | `gantt:protocol`, order `700` — static text, no task data |
 | Tool schemas | `request/header.tools`, resolved per agent and model | Twelve registered tools: the eight task-tree tools (`gantt_context`, `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_track`, `gantt_create_task`, `gantt_capture`, `gantt_suggest_landing`), the knowledge pair (`gantt_knowledge_save`, `gantt_knowledge_query`), and the delegation pair (`gantt_agents`, `gantt_delegate`). A profile's toolbox layer may defer their schemas until fetched. |
-| Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail (including a `卡在 …` line when the task is blocked), recent trajectory; empty text when no focus |
+| Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail (including a `卡在 …` line when the task is blocked), recent trajectory; capped at 6000 code points with priority trimming; empty text when no focus |
 | Conversation history | All surface messages replayed from the append-only event log | `task_events` rows are not messages; the model reads them through the focus context and `gantt_context` |
 
 Two consequences matter for this plugin:

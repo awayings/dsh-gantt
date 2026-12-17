@@ -78,6 +78,92 @@ describe('focused task prompt context', () => {
     focusTask()
     expect(renderFocusContext(store, 's'.repeat(201))).toBe('')
   })
+
+  it('leaves a small block untouched, without a trim pointer', () => {
+    focusTask()
+    const text = renderFocusContext(store, 'session-a')
+    expect(text).not.toContain('6000 字符预算')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+  })
+
+  it('keeps a large block inside the 6000-code-point budget and points at gantt_context', () => {
+    const { task } = focusTask()
+    store.update(task.id, { description: 'd'.repeat(2500) })
+    for (let index = 0; index < 80; index += 1) {
+      store.create({ title: `Child ${index} ${'x'.repeat(40)}`, parentId: task.id, doneWhen: 'done when verified' })
+    }
+    saveKnowledge(store, { title: 'Budget lesson', content: 'Keep the pointer.', taskId: task.id })
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('## 相关任务知识')
+    expect(text).toContain('## 任务轨迹')
+    expect(text).toContain('个直接子任务，完整列表见 gantt_context')
+    expect(text).toContain('> 聚焦块已按 6000 字符预算裁剪；完整上下文用 gantt_context 读取。')
+  })
+
+  it('clips one oversized description without losing the other focus fields', () => {
+    const { track, node, task } = focusTask()
+    store.update(task.id, { description: 'z'.repeat(4000) })
+    store.update(track.id, { doneWhen: 'w'.repeat(1500) })
+    store.update(node.id, { doneWhen: 'w'.repeat(1500) })
+    saveKnowledge(store, { title: 'Overflow lesson', content: 'Never injected when out of room.', taskId: task.id })
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('- 描述：zzz')
+    expect(text).toContain('- 状态：待办')
+    expect(text).toContain('- 完成标准：Data table ready')
+    expect(text).toContain('完整上下文用 gantt_context 读取')
+  })
+
+  it('keeps only the newest trajectory rows that fit the remaining budget', async () => {
+    const { task } = focusTask()
+    for (let index = 0; index < 5; index += 1) {
+      await store.update(task.id, { progress: (index + 1) * 10 }, {
+        sessionId: 'session-old',
+        turn: index + 1,
+        summary: 'e'.repeat(1500),
+      })
+    }
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('## 任务轨迹')
+    expect((text.match(/- 更新 · 会话 old/g) ?? []).length).toBeLessThan(5)
+    expect(text).toContain('完整上下文用 gantt_context 读取')
+  })
+
+  it('shrinks a multi-line description until its rendered form fits', () => {
+    const { track, node, task } = focusTask()
+    store.update(task.id, { description: 'z\n'.repeat(2000) })
+    store.update(track.id, { doneWhen: 'w'.repeat(1500) })
+    store.update(node.id, { doneWhen: 'w'.repeat(1500) })
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('完整上下文用 gantt_context 读取')
+  })
+
+  it('keeps the block bounded when ancestor standards alone exceed the budget', () => {
+    const { track, node, task } = focusTask()
+    store.update(task.id, { description: '' })
+    store.update(track.id, { doneWhen: 'w'.repeat(3000) })
+    store.update(node.id, { doneWhen: 'w'.repeat(3000) })
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('# 甘特图聚焦上下文')
+    expect(text).toContain('## 当前聚焦任务（拆解对象）')
+    expect(text).toContain('- 完成标准：Data table ready')
+    expect(text).toContain('完整上下文用 gantt_context 读取')
+  })
+
+  it('keeps the header and the leading focus fields when the focus standard alone is huge', () => {
+    const { task } = focusTask()
+    store.update(task.id, { description: '', doneWhen: 'd'.repeat(6000) })
+    const text = renderFocusContext(store, 'session-a')
+    expect([...text].length).toBeLessThanOrEqual(6000)
+    expect(text).toContain('# 甘特图聚焦上下文')
+    expect(text).toContain('## 当前聚焦任务（拆解对象）')
+    expect(text).toContain('- 标题：Collect data')
+    expect(text).toContain('完整上下文用 gantt_context 读取')
+  })
 })
 
 describe('task protocol section', () => {

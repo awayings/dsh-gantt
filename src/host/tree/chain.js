@@ -118,7 +118,7 @@ function reportExcerpt(report) {
 /** Render the focused task's own fields and its direct children.
  * @param {TreeTaskNode[]} tasks @param {TreeTaskNode} focus
  * @param {Map<string, string>} [agentNames] agent id → display name
- * @param {{ progress?: boolean, links?: boolean, report?: boolean }} [options]
+ * @param {{ progress?: boolean, links?: boolean, report?: boolean, children?: boolean }} [options]
  * `false` suppresses a block a caller already renders (task-context.js).
  * @returns {string[]} */
 export function renderFocusDetail(tasks, focus, agentNames = new Map(), options = {}) {
@@ -155,15 +155,20 @@ export function renderFocusDetail(tasks, focus, agentNames = new Map(), options 
   if (options.report !== false && report !== '') {
     lines.push(`- 汇报结果：${reportExcerpt(report).split(/\r?\n/).join('\n  ')}`)
   }
-  if (focus.children.length === 0) {
-    lines.push('- 直接子任务：无')
-  } else {
-    lines.push('- 直接子任务：')
-    for (const child of focus.children) {
-      const childRef = child.ref === '' ? child.number : child.ref
-      const standard = child.doneWhen === '' ? '' : `（完成标准：${child.doneWhen}）`
-      lines.push(`  - ${childRef} ${child.title}${standard}`)
-    }
+  if (options.children !== false) lines.push(...renderFocusChildren(focus))
+  return lines
+}
+
+/** Render the focused task's direct children as one list block. Split out so
+ * the prompt renderer can trim the bulk without rebuilding the detail fields.
+ * @param {TreeTaskNode} focus @returns {string[]} */
+export function renderFocusChildren(focus) {
+  if (focus.children.length === 0) return ['- 直接子任务：无']
+  const lines = ['- 直接子任务：']
+  for (const child of focus.children) {
+    const childRef = child.ref === '' ? child.number : child.ref
+    const standard = child.doneWhen === '' ? '' : `（完成标准：${child.doneWhen}）`
+    lines.push(`  - ${childRef} ${child.title}${standard}`)
   }
   return lines
 }

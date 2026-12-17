@@ -12,7 +12,7 @@
 import { agentNameMap } from './store/agents.js'
 import { knowledgeForFocus } from './store/knowledge.js'
 import { flattenTree } from './tree.js'
-import { findFocus, focusChain, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
+import { findFocus, focusChain, renderFocusChain, renderFocusChildren, renderFocusDetail, renderTrajectory } from './tree/chain.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 
@@ -37,6 +37,33 @@ const KNOWLEDGE_ENTRY_CHARS = 240
 const KNOWLEDGE_MAX_ENTRIES = 5
 const KNOWLEDGE_MAX_CHARS = 1200
 
+/** Whole focus-block cap, confirmed by the owner as 6000 tokens. Counting one
+ * code point per unit is conservative for this Chinese-heavy block; the
+ * renderer trims by section instead of letting the prompt grow without bound. */
+const FOCUS_MAX_CHARS = 6000
+const FOCUS_TRIM_NOTE = '> 聚焦块已按 6000 字符预算裁剪；完整上下文用 gantt_context 读取。'
+
+/** Code-point length, matching the knowledge and report excerpts.
+ * @param {string} text @returns {number} */
+function focusChars(text) {
+  return [...text].length
+}
+
+/** Keep as many whole lines as fit.
+ * @param {string[]} lines @param {number} maxChars @returns {string[]} */
+function fitLines(lines, maxChars) {
+  /** @type {string[]} */
+  const kept = []
+  let used = 0
+  for (const line of lines) {
+    const add = (kept.length === 0 ? 0 : 1) + focusChars(line)
+    if (used + add > maxChars) break
+    kept.push(line)
+    used += add
+  }
+  return kept
+}
+
 /** Cut one entry body to {@link KNOWLEDGE_ENTRY_CHARS} code points.
  * @param {string} content
  * @returns {string}
@@ -54,9 +81,10 @@ function knowledgeExcerpt(content) {
  * @param {GanttStore} store
  * @param {import('./tree.js').TreeTaskNode[]} tasks
  * @param {import('./tree.js').TreeTaskNode} focus
+ * @param {number} [maxChars] whole-section budget, never above the standard cap
  * @returns {string[]}
  */
-function renderKnowledgeContext(store, tasks, focus) {
+function renderKnowledgeContext(store, tasks, focus, maxChars = KNOWLEDGE_MAX_CHARS) {
   const chain = focusChain(tasks, focus)
   /** @type {import('./store/knowledge.js').KnowledgeEntry[]} */
   let entries
@@ -72,23 +100,87 @@ function renderKnowledgeContext(store, tasks, focus) {
   }
   if (entries.length === 0) return []
   const labels = new Map(flattenTree(tasks).map(task => [task.id, task.ref === '' ? task.number : task.ref]))
+  const budget = Math.max(0, Math.min(maxChars, KNOWLEDGE_MAX_CHARS))
   const lines = [
     '',
     '## 相关任务知识（随聚焦自动注入）',
     '> 以下条目按当前聚焦任务、其上级链路与标签从知识库带出；与本轮无关时忽略。',
   ]
-  let used = 0
+  let used = focusChars(lines.join('\n'))
+  let count = 0
   for (const entry of entries) {
     // A linked entry always names a task in the tree: deletion unlinks the
     // entry (task_id NULL) instead of removing it, so the label lookup holds.
     const linked = entry.taskId === null ? '标签匹配' : `任务 ${labels.get(entry.taskId)}`
     const head = `- [${entry.kind}] ${entry.title}（${linked} · ${entry.createdAt.slice(0, 10)}）`
     const body = `  ${knowledgeExcerpt(entry.content).split(/\r?\n/).join('\n  ')}`
-    if (used > 0 && used + head.length + body.length > KNOWLEDGE_MAX_CHARS) break
+    const add = 1 + focusChars(head) + 1 + focusChars(body)
+    if (used + add > budget) break
     lines.push(head, body)
-    used += head.length + body.length
+    used += add
+    count += 1
   }
-  return lines
+  return count === 0 ? [] : lines
+}
+
+/** Fit the direct-child list into `remaining`, naming the omitted count. The
+ * section boundary itself costs one newline.
+ * @param {string[]} children @param {number} remaining @returns {string[]} */
+function fitChildren(children, remaining) {
+  const header = children[0]
+  if (children.length === 1) return 1 + focusChars(header) <= remaining ? children : []
+  const entries = children.slice(1)
+  const total = entries.length
+  let chars = 1 + focusChars(header)
+  let picked = -1
+  for (let k = 0; k < total; k += 1) {
+    const omission = `  - …另有 ${total - k} 个直接子任务，完整列表见 gantt_context`
+    if (chars + 1 + focusChars(omission) <= remaining) picked = k
+    const add = 1 + focusChars(entries[k])
+    if (chars + add > remaining) break
+    chars += add
+  }
+  if (picked < 0) return []
+  return [
+    header,
+    ...entries.slice(0, picked),
+    `  - …另有 ${total - picked} 个直接子任务，完整列表见 gantt_context`,
+  ]
+}
+
+/** Keep header, chain, and detail inside `budget`, clipping only the user
+ * description when the fixed fields still fit.
+ * @param {string} header
+ * @param {string[]} chain
+ * @param {import('./tree.js').TreeTaskNode[]} tasks
+ * @param {import('./tree.js').TreeTaskNode} focus
+ * @param {Map<string, string>} agents
+ * @param {number} budget
+ * @returns {string[]} */
+function trimCore(header, chain, tasks, focus, agents, budget) {
+  const withoutDescription = { ...focus, description: '' }
+  const detail = renderFocusDetail(tasks, withoutDescription, agents, { children: false })
+  const base = [header, ...chain, ...detail]
+  const whole = [header, ...chain, ...renderFocusDetail(tasks, focus, agents, { children: false })]
+  if (focusChars(whole.join('\n')) <= budget) return whole
+  if (typeof focus.description === 'string' && focus.description !== '') {
+    let room = budget - focusChars(base.join('\n')) - 7
+    while (room > 1) {
+      const text = `${[...focus.description].slice(0, room - 1).join('')}…`
+      const clipped = { ...focus, description: text }
+      const candidate = [header, ...chain, ...renderFocusDetail(tasks, clipped, agents, { children: false })]
+      const size = focusChars(candidate.join('\n'))
+      if (size <= budget) return candidate
+      room -= Math.max(1, size - budget)
+    }
+  }
+  if (focusChars(base.join('\n')) <= budget) return base
+  // Ancestor standards alone can exceed the cap. The focused task's own
+  // fields outrank its ancestors, so keep them and trim the chain.
+  const room = budget - focusChars(detail.join('\n')) - 2
+  const ancestors = room > 0 ? fitLines([header, ...chain], room) : []
+  if (ancestors.length > 0) return [...ancestors, ...detail]
+  return [header, ...fitLines(detail, Math.max(0, budget - focusChars(header) - 1))]
 }
 
 /** Render the automatic background context for one conversation: the focused
@@ -112,15 +204,66 @@ export function renderFocusContext(store, sessionId) {
   const tasks = store.tree()
   const focus = findFocus(tasks, focusId)
   if (focus === null) return ''
+  const agents = agentNameMap(store.listAgents({ limit: 100 }))
   const events = store.trajectory({ taskId: focus.id, limit: 5 })
-  return [
-    '# 甘特图聚焦上下文',
-    ...renderFocusChain(tasks, focus),
-    ...renderFocusDetail(tasks, focus, agentNameMap(store.listAgents({ limit: 100 }))),
-    ...renderKnowledgeContext(store, tasks, focus),
+  const header = '# 甘特图聚焦上下文'
+  const chain = renderFocusChain(tasks, focus)
+  const trajectory = [
     '',
     '## 任务轨迹（会话与轮次）',
     ...(events.length === 0 ? ['（暂无会话记录）'] : renderTrajectory(events)),
+  ]
+  const full = [
+    header,
+    ...chain,
+    ...renderFocusDetail(tasks, focus, agents),
+    ...renderKnowledgeContext(store, tasks, focus),
+    ...trajectory,
+  ].join('\n')
+  if (focusChars(full) <= FOCUS_MAX_CHARS) return full
+
+  // Reserve the pointer first, so appending it never pushes the block over.
+  const budget = FOCUS_MAX_CHARS - focusChars(FOCUS_TRIM_NOTE) - 2
+  const core = trimCore(header, chain, tasks, focus, agents, budget)
+  let used = focusChars(core.join('\n'))
+  const knowledge = renderKnowledgeContext(store, tasks, focus, Math.max(0, budget - used - 1))
+  /** @type {{ knowledge: string[], trajectory: string[], children: string[] }} */
+  const sections = { knowledge: [], trajectory: [], children: [] }
+  if (knowledge.length > 0 && used + 1 + focusChars(knowledge.join('\n')) <= budget) {
+    sections.knowledge = knowledge
+    used += 1 + focusChars(knowledge.join('\n'))
+  }
+  let trajectoryFull = false
+  const trajectoryRoom = budget - used
+  if (trajectoryRoom > 0) {
+    if (1 + focusChars(trajectory.join('\n')) <= trajectoryRoom) {
+      sections.trajectory = trajectory
+      used += 1 + focusChars(trajectory.join('\n'))
+      trajectoryFull = true
+    } else {
+      const partial = fitLines(trajectory, trajectoryRoom - 1)
+      if (partial.length > 1) {
+        sections.trajectory = partial
+        used += 1 + focusChars(partial.join('\n'))
+      }
+    }
+  }
+  // The child list is the bulk and owns the lowest priority: it gets what the
+  // higher-priority sections leave, and the model reads the full list through
+  // gantt_context when the pointer says entries were dropped.
+  if (trajectoryFull) {
+    const children = renderFocusChildren(focus)
+    const room = budget - used
+    if (1 + focusChars(children.join('\n')) <= room) sections.children = children
+    else sections.children = fitChildren(children, room)
+  }
+  return [
+    ...core,
+    ...sections.children,
+    ...sections.knowledge,
+    ...sections.trajectory,
+    '',
+    FOCUS_TRIM_NOTE,
   ].join('\n')
 }
 
