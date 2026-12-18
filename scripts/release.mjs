@@ -2,8 +2,8 @@
 
 // Release helper. The version bump lands on main first, through the push gate; this
 // script refuses to tag anything else, runs the same gate the release workflow
-// runs, then creates the annotated tag and optionally pushes it and waits for
-// the workflow.
+// runs (reusing the pre-push stamp when it covers this exact tree), then creates
+// the annotated tag and optionally pushes it and waits for the workflow.
 //
 //   pnpm run release 1.1.0            # validate + tag locally
 //   pnpm run release 1.1.0 --dry-run  # validate only
@@ -100,8 +100,11 @@ if (capture('git', ['ls-remote', '--tags', 'origin', tag]) !== '') fail(`tag ${t
 info('running pnpm run verify')
 runPnpm(['verify'])
 
-info('running the full gate (pnpm run check --full)')
-runPnpm(['check', '--full'])
+// Stamp-aware: the push to main already gated this exact tree, so this reuses the
+// stamp instead of forcing a second full run. A missing or stale stamp runs the
+// full gate; `--full` is deliberately not used here.
+info('running the gate (pnpm run check; reuses a green stamp for this tree)')
+runPnpm(['check'])
 
 // The workflow packages the artifact after the gate; doing it here too makes a
 // dry run fail before the tag exists if "files" no longer covers a deployment unit.

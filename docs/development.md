@@ -189,14 +189,18 @@ until the user edits a date manually.
 | `pnpm run lint:fix` | `oxlint --fix` | Auto-fixes what it can; review the diff afterwards. |
 | `pnpm run typecheck` | `tsc --noEmit` against all three tsconfigs | Host under `strict`; client and tests under `checkJs` with looser settings. |
 | `pnpm run static` | `lint` then `typecheck` | The commit gate: static analysis only, ~3 seconds. |
+| `pnpm run check:fast` | `scripts/check-fast.mjs`: `static`, then `vitest related` for the changed source/test files | Inner loop: the unit tests that statically depend on the changed files; no coverage thresholds, no e2e. Config and doc edits are not test targets. |
 | `pnpm run test` | `vitest run --project host --project client` | Unit behavior in Node and jsdom. |
 | `pnpm run coverage` | `vitest run --project host --project client --coverage` | Unit behavior plus per-file thresholds. |
 | `pnpm run e2e` | rebuild + `vitest run --project e2e` | The shipped client artifact, real HTTP, the real route handlers, and a real SQLite file. |
-| `pnpm run check` | lint + typecheck + coverage + e2e in parallel | The full gate, run by `.husky/pre-push` before a push to `main`. |
+| `pnpm run check` | lint + typecheck + coverage + e2e in parallel | The full gate, run explicitly before a push to `main` and reused by `.husky/pre-push`. |
 
 The gates are deliberately split. Committing runs `pnpm run static` from
 `.husky/pre-commit`: fast enough to stay out of the way, strict enough that no
-commit lands with a lint or type error. Behavior is verified before a push
+commit lands with a lint or type error. While iterating, `pnpm run check:fast`
+(`scripts/check-fast.mjs`) adds the unit tests related to the changed
+source/test files to `static` via `vitest related`, without coverage or e2e:
+that is the inner loop, and it is not a gate. Behavior is verified before a push
 reaches the remote: `.husky/pre-push` runs the full gate `pnpm run check` for
 any push to `main` — it runs the unit suites with coverage thresholds, the
 end-to-end suite, and static analysis in parallel, prints each tool's complete
@@ -206,11 +210,13 @@ also runs on Windows (where the launcher locates Git Bash; set `DSH_GANTT_BASH`
 to a `bash.exe` path to override). A green run fingerprints the worktree
 contents into `.tmp/check.stamp`, so an unchanged repeat run skips instantly and
 the hook refuses a push whose tree does not match the stamp; `pnpm run check
---full` forces a full re-run.
+--full` forces a full re-run. Run `pnpm run check` explicitly before pushing so
+the gate is visible and stamps the tree; the `pre-push` hook then reuses it.
 
 Release tagging is scripted: `pnpm run release X.Y.Z [--dry-run] [--push]`
-validates the repository, runs the full gate, and creates/pushes the tag (see
-`CONTRIBUTING.md` §Releasing).
+validates the repository, runs the stamp-aware gate (`pnpm run check`; a green
+stamp for the exact tree is reused rather than forcing a second full run), and
+creates/pushes the tag (see `CONTRIBUTING.md` §Releasing).
 
 The release artifact is `pnpm run package`: it rebuilds `lib/client.js`, packs
 the source tree plus `deploy/` and `docs/` into
@@ -492,9 +498,11 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
    `pnpm run build` whenever `git status` shows `src/client/` edits; an
    unchanged bundle is not rewritten, so a repeated gate run does not reload
    open pages.
-5. Run the narrow test first (`pnpm exec vitest run tests/<area> -t "…"`), then
-   commit and push. The commit hook runs the static check; the push hook runs
-   the full gate before anything reaches `main`.
+5. Run the narrow test first (`pnpm exec vitest run tests/<area> -t "…"`) or
+   `pnpm run check:fast` for the tests affected by the working tree, then
+   commit. The commit hook runs the static check; run `pnpm run check` once
+   before pushing, and the push hook reuses that stamp instead of running the
+   full gate again.
 
 ### Install a checkout
 

@@ -373,12 +373,13 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 | `pnpm run lint` | oxlint |
 | `pnpm run typecheck` | host / client / tests 全量 TypeScript `checkJs` |
 | `pnpm run static` | lint + typecheck（pre-commit 钩子跑的，~3s） |
+| `pnpm run check:fast` | 开发内层：static + 受改动源码/测试影响的单测（`scripts/check-fast.mjs` 内跑 `vitest related`，不含覆盖率与 e2e） |
 | `pnpm run test` | vitest host + jsdom client 单测 |
 | `pnpm run coverage` | 单测加每文件覆盖率阈值 |
 | `pnpm run e2e` | 重建客户端产物，对真实 HTTP + 真实 SQLite 跑行为测试 |
-| `pnpm run check` | 完整门禁（pre-push 钩子跑的）：static + coverage + e2e 并行，带缓存 stamp |
+| `pnpm run check` | 完整门禁（推送前显式跑）：static + coverage + e2e 并行，带缓存 stamp |
 
-覆盖率：`src/host/**`、`src/shared/**`、`src/client/**` 每文件四项指标均为 90%（改阈值需在 `docs/development.md` 记决策）；四个 host 门面是纯 re-export，报告打印 `0/0`，阈值照过。提交只跑 static；`.husky/pre-push` 在推到 `main` 前跑完整门禁，绿树才放行（绿结果在 `.tmp/check.stamp` 缓存 60 分钟，stamp 不匹配待推树即拒推）。无 PR 流程；CI 只在 `v*` 发布 tag 上重跑同一门禁（`.github/workflows/release.yml`）。`pnpm run deploy` 把 checkout 链接进 DSH profile 并验证组合树（见[安装](#安装)）。
+覆盖率：`src/host/**`、`src/shared/**`、`src/client/**` 每文件四项指标均为 90%（改阈值需在 `docs/development.md` 记决策）；四个 host 门面是纯 re-export，报告打印 `0/0`，阈值照过。开发中用 `pnpm run check:fast`（static + 受影响单测，秒级）；提交只跑 static；推送前显式跑一次 `pnpm run check`，`.husky/pre-push` 复用同一棵树的 stamp（不匹配待推树即拒推），`pnpm run release` 也复用该 stamp，不再强制重跑。无 PR 流程；CI 只在 `v*` 发布 tag 上重跑同一门禁（`.github/workflows/release.yml`）。`pnpm run deploy` 把 checkout 链接进 DSH profile 并验证组合树（见[安装](#安装)）。
 
 手工核查补充：
 

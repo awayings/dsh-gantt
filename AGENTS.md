@@ -78,10 +78,14 @@ English `docs/` pages unless a task rewrites them).
 No pull requests: work commits straight to `main`, gated by two local hooks.
 
 - `pre-commit` → `pnpm run static` (lint + typecheck, ~3 s).
-- `pre-push` → `pnpm run check`: static + coverage + e2e in parallel (~25 s
-  cold; e2e rebuilds `lib/client.js`). A green run is cached in
-  `.tmp/check.stamp` for 60 min; the push is refused unless the stamp matches
-  the tree, so commit or stash first. `--full` forces a run.
+- Iterate with `pnpm run check:fast`: static + the unit tests affected by the
+  changed source/test files (`scripts/check-fast.mjs` runs `vitest related`, no coverage/e2e). It is an
+  inner loop, not a gate; coverage and e2e stay on the full gate.
+- `pre-push` → `pnpm run check`: static + coverage + e2e in parallel (~75-80 s
+  cold; e2e rebuilds `lib/client.js`). Run it explicitly before pushing: a
+  green run is cached in `.tmp/check.stamp` for 60 min, the hook reuses it and
+  refuses a push unless the stamp matches the tree, so commit or stash first.
+  `--full` forces a run. Release reuses the same stamp instead of forcing one.
 - Never `--no-verify`, never push a red or uncommitted tree, no history rewrites.
 - Coverage floors live in `vitest.config.ts`: 90% per file (statements, branches,
   functions, lines) for `src/host/**`, `src/shared/**` and `src/client/**`.
@@ -152,8 +156,9 @@ No pull requests: work commits straight to `main`, gated by two local hooks.
   `feat(today): keep the plan row bold (1.8.1)`; template in
   `CONTRIBUTING.md`, enforced for remote workers by the MCP `get_worker_guide`.
 - Release: `pnpm run release X.Y.Z --push` (validates a clean, synced `main` and
-  its version, runs the full gate, packages, tags, pushes, waits for the
-  workflow). The artifact is `pnpm run package`: one tarball for both deployment
+  its version, runs the stamp-aware gate — a pre-push stamp for the exact tree
+  is reused — packages, tags, pushes, waits for the workflow). The artifact is
+  `pnpm run package`: one tarball for both deployment
   units (plugin bundle + MCP sidecar) plus `SHA256SUMS`, attached to the GitHub
   Release. Private package, never published to npm.
 

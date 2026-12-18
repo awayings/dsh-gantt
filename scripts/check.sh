@@ -5,6 +5,8 @@
 # the bundle a user loads is always the one the gated sources produce. A green run
 # fingerprints the worktree into .tmp/check.stamp so a repeated gate run skips unchanged content; the stamp expires
 # after STAMP_TTL_MIN because gitignored inputs (node_modules, tool caches) can drift un-fingerprinted. `--full` forces.
+# While iterating use `pnpm run check:fast` (static + unit tests related to working-tree changes); this full gate is the
+# outer authority, run explicitly once before pushing and reused from the stamp by the hook and by the release script.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

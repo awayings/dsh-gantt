@@ -30,14 +30,19 @@ request step. `main` blocks force-pushes and deletion.
    from the checkout; after `src/client/` edits run `pnpm run build` (rolldown
    writes the gitignored `lib/client.js`, the single browser artifact).
 2. `pnpm run static` runs on every commit (lint + typecheck, ~3 s).
-3. `pnpm run check` runs before a push reaches the remote (`pre-push` hook):
-   lint, typecheck, unit coverage thresholds, and the end-to-end suite in
-   parallel, ~15 s cold. A green run is cached in `.tmp/check.stamp`; repeated
-   pushes of the same tree skip it. `--full` forces a run.
-4. Commit with [Conventional Commits](https://www.conventionalcommits.org/)
+3. While iterating, `pnpm run check:fast` runs static plus the unit tests that
+   depend on the changed source/test files (`scripts/check-fast.mjs` wraps
+   `vitest related`; no coverage or e2e): seconds, not the full gate. Coverage thresholds and e2e
+   stay at the outer gate.
+4. Before pushing, run `pnpm run check` explicitly: lint, typecheck, unit
+   coverage thresholds, and the end-to-end suite in parallel, ~75-80 s cold.
+   A green run is cached in `.tmp/check.stamp`; the `pre-push` hook reuses it
+   for the exact pushed tree (and refuses a tree that does not match), so the
+   push does not re-run the gate. `--full` forces a run.
+5. Commit with [Conventional Commits](https://www.conventionalcommits.org/)
    (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`), English,
    imperative subject, one concern per commit, then `git push`.
-5. When the change belongs to a Gantt task — the task focused in the Gantt tab,
+6. When the change belongs to a Gantt task — the task focused in the Gantt tab,
    or the task the session is working under — end the subject with its point
    number:
 
@@ -52,7 +57,7 @@ request step. `main` blocks force-pushes and deletion.
    The point number is the only stable handle that ties a commit to the task
    tree, the trajectory, and the Gantt page; a bare commit cannot be traced
    back. Omit it for work that is not on the tree (tooling, release chores).
-6. Never use `--no-verify`, never force-push `main`, and never push a red or
+7. Never use `--no-verify`, never force-push `main`, and never push a red or
    uncommitted tree — the hook refuses it anyway.
 
 If you only have read access, fork and open a pull request; it is reviewed and
@@ -99,7 +104,7 @@ Releases are cut from a clean, synced `main` by a maintainer:
    it through the normal gate.
 2. `pnpm run release X.Y.Z --dry-run` validates the repository (clean tree,
    `main` synced with the remote, version matches the tag) and runs `verify` and
-   the full gate.
+   the stamp-aware gate (a pre-push stamp for the exact tree is reused).
 3. `pnpm run release X.Y.Z --push` creates the annotated tag, pushes it, and
    waits for `.github/workflows/release.yml`: it re-runs lint, typecheck,
    coverage, and e2e, rejects a tag that does not match the package version,
