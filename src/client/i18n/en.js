@@ -236,6 +236,8 @@ export const DICT_EN = {
   'panel.focus': 'Focused task',
   'panel.focusNone': 'No focused task',
   'panel.clearFocus': 'Clear focus',
+  'panel.openDetail': 'Full details',
+  'panel.openDetailHint': 'Open this task\'s full details in the Gantt page',
   'panel.focusError': 'Could not update the focus.',
   'panel.refresh': 'Refresh tree',
   'panel.empty': 'No tasks yet.',

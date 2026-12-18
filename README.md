@@ -110,7 +110,7 @@ pnpm run deploy --uninstall     # 从 profile 移除 bundle
 5. 侧栏打开**今日安排**，按**导入计划**把个人任务 tracker 导入数据库；导入的支线与节点即成为甘特树；`‹` / `›` 翻日。
 6. 树行上**拆解**创建子任务（可顺带给每个子任务排期），**排期**把已有节点放进某天计划，**导出上下文**把整树加当日计划复制成 markdown。
 7. 标签行（全部 / 未完成 / 进行中 / 前沿 / 该动 / 今日 / 已完成 / 灵感，加手工 tags）裁剪并集出要看的路径；右侧**重算前沿和该动**刷新每日简报。
-8. 装了 `dsh-better-sidebar` 的，在原生会话开**甘特** tab，点任务聚焦它；让会话模型拆解：助手工具读聚焦链路（`gantt_context`）、把子任务（`gantt_decompose`）或更新（`gantt_update_task`）直接写进树。完整 `/gantt` 页内没有 AI 面板。
+8. 装了 `dsh-better-sidebar` 的，在原生会话开**甘特** tab，点任务聚焦它；再点一次已聚焦的行或点**完整详情**，会跳到甘特页并打开该任务的详情弹窗。让会话模型拆解：助手工具读聚焦链路（`gantt_context`）、把子任务（`gantt_decompose`）或更新（`gantt_update_task`）直接写进树。完整 `/gantt` 页内没有 AI 面板。
 
 ### 甘特长城 preset 简述
 

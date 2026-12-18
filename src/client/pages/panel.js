@@ -7,6 +7,7 @@ import { sessionDisplay } from '../../shared/session.js'
 import { CSS_PANEL } from '../styles/panel.js'
 import { flattenTree, rowNumber } from '../view.js'
 import { workServices } from '../work-nav.js'
+import { canOpenTaskDetail, openTaskDetail } from '../task-detail.js'
 
 function failureMessage(failure) {
   return failure instanceof Error ? failure.message : String(failure)
@@ -40,6 +41,7 @@ export function GanttPanel({ ctx, scope, visible = true }) {
   const [trajectoryRevision, setTrajectoryRevision] = useState(0)
   const sessionId = scope?.sessionId ?? ''
   const { uiWorkspace } = workServices(ctx)
+  const detailAvailable = canOpenTaskDetail(ctx)
 
   useEffect(() => {
     if (sessionId === '' || !visible) return undefined
@@ -121,6 +123,10 @@ export function GanttPanel({ ctx, scope, visible = true }) {
     }
   }, [sessionId])
 
+  const openDetail = useCallback((taskId) => {
+    openTaskDetail(ctx, taskId)
+  }, [ctx])
+
   const shell = children => h('div', { className: 'gantt-panel' },
     h('style', { key: 'panel-css' }, CSS_PANEL),
     children,
@@ -135,6 +141,15 @@ export function GanttPanel({ ctx, scope, visible = true }) {
             h('span', { className: 'gantt-panel-chip-ref' }, rowNumber(focusTask)),
             h('span', { className: 'gantt-panel-chip-title', title: focusTask.title }, focusTask.title),
           ),
+          detailAvailable
+            ? h('button', {
+              className: 'gantt-panel-btn gantt-panel-open',
+              type: 'button',
+              title: t('panel.openDetailHint'),
+              'aria-label': t('panel.openDetail'),
+              onClick: () => openDetail(focusTask.id),
+            }, t('panel.openDetail'))
+            : null,
           h('button', {
             className: 'gantt-panel-btn gantt-panel-clear',
             type: 'button',
@@ -246,7 +261,10 @@ export function GanttPanel({ ctx, scope, visible = true }) {
           style: { paddingLeft: `${10 + depth * 14}px` },
           disabled: saving,
           title: `${rowNumber(task)} ${task.title}`,
-          onClick: () => writeFocus(task.id),
+          onClick: () => {
+            if (detailAvailable && task.id === focusId) openDetail(task.id)
+            else writeFocus(task.id)
+          },
         },
         h('span', {
           className: 'gantt-panel-dot',

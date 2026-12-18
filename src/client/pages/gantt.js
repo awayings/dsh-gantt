@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { STATUS_COLOR } from '../constants.js'
 import { addDays, addMonths, todayIso } from '../dates.js'
 import { ApiDialog } from '../dialogs/api.js'
@@ -21,6 +21,7 @@ import { activeSessionId, canExecuteWorkTask, noteWorkFocus } from '../work-nav.
 import { taskActivity, useSessionStatuses } from '../session-status.js'
 import { GanttWorkbench } from './workbench.js'
 import { h } from '../dom.js'
+import { clearTaskDetail, subscribeTaskDetail, taskDetailSnapshot } from '../task-detail.js'
 
 /** Debounce for persisting the pane scroll offsets while a gesture is running. */
 const SCROLL_WRITE_DELAY = 150
@@ -47,6 +48,11 @@ export function GanttPage({ ctx }) {
   const [labels, setLabels] = useState(() => new Set(saved?.labels ?? []))
   const [recomputing, setRecomputing] = useState(false)
   const [selectedId, setSelectedId] = useState(() => saved?.selectedId ?? null)
+  const detailRequest = useSyncExternalStore(
+    subscribeTaskDetail,
+    taskDetailSnapshot,
+    taskDetailSnapshot,
+  )
   const [focusId, setFocusId] = useState(null)
   // Set while a pointer gesture is dragging a task bar: the preview dates and
   // the gesture mode, keyed by task so only that row repaints the moved bar.
@@ -270,6 +276,15 @@ export function GanttPage({ ctx }) {
       setDialog(null)
     }
   }, [dialog, byId])
+  useEffect(() => {
+    if (detailRequest === null || data === null || status !== 'ready') return
+    const task = byId.get(detailRequest.taskId)
+    if (task) {
+      setSelectedId(task.id)
+      setDialog({ type: 'edit', id: task.id })
+    }
+    clearTaskDetail(detailRequest.revision)
+  }, [detailRequest, data, status, byId])
   const refreshWithToast = useCallback((message, errorMessage = undefined) => {
     refresh()
     setToast({ text: message, kind: errorMessage ? 'error' : 'ok' })

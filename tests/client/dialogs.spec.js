@@ -2,7 +2,7 @@
 // API catalog. Every mutation is asserted through the recorded fetch calls so
 // the suite proves the wire contract, not just the rendered text.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createElement } from 'react'
+import { act, createElement } from 'react'
 import {
   buttonByText,
   click,
@@ -27,6 +27,7 @@ import {
 } from './harness.js'
 import { metaPayload, mutationTask, treePayload } from './fixtures.js'
 import { resetAgentNames } from '../../src/client/agent-labels.js'
+import { clearTaskDetail, openTaskDetail, taskDetailSnapshot } from '../../src/client/task-detail.js'
 
 const TREE = 'api/gantt/tree'
 const TASKS = 'api/gantt/tasks'
@@ -40,6 +41,10 @@ const AGENTS = 'api/gantt/agents'
 beforeEach(resetAgentNames)
 afterEach(unmountAll)
 afterEach(resetAgentNames)
+afterEach(() => {
+  const pending = taskDetailSnapshot()
+  if (pending !== null) clearTaskDetail(pending.revision)
+})
 
 const OK_TASK = () => jsonResponse({ ok: true, task: mutationTask() })
 
@@ -314,6 +319,19 @@ describe('create dialog', () => {
 })
 
 describe('edit dialog', () => {
+  it('opens a task\'s full details when the sidebar hands it off', async () => {
+    const { view } = await renderPage({})
+    expect(dialog(view.container)).toBeNull()
+
+    act(() => {
+      openTaskDetail({ get: name => (name === 'layout' ? { selectPanel: () => {} } : undefined) }, 'c2')
+    })
+    await flush()
+
+    expect(dialogTitle(view.container)).toBe('Edit task · 1.2')
+    expect(form(view).title.value).toBe('Build UI')
+  })
+
   it('keeps an edited task\'s own dates when the parent changes', async () => {
     const { view } = await renderPage({})
     const fields = openEditor(view, '1.1 Write spec')

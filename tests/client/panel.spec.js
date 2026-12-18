@@ -9,6 +9,7 @@ import {
   click,
   createPlugin,
   deferred,
+  dialogTitle,
   fakeSidebarService,
   flush,
   installFetch,
@@ -22,6 +23,7 @@ import {
   unmountAll,
 } from './harness.js'
 import { emptyTreePayload, unifiedTreePayload } from './fixtures.js'
+import { clearTaskDetail, taskDetailSnapshot } from '../../src/client/task-detail.js'
 
 const TREE = 'api/gantt/tree'
 const FOCUS = 'api/gantt/focus'
@@ -87,9 +89,16 @@ const TRAJECTORY_EVENTS = [
 ]
 
 afterEach(unmountAll)
+afterEach(() => {
+  const pending = taskDetailSnapshot()
+  if (pending !== null) clearTaskDetail(pending.revision)
+})
 
 function panelApp(options = {}) {
-  const app = setupApp({ services: { betterSidebar: fakeSidebarService() }, ...options })
+  const app = setupApp({
+    ...options,
+    services: { betterSidebar: fakeSidebarService(), ...(options.services ?? {}) },
+  })
   return { app, tab: app.sidebarTabs().find(tab => tab.id === 'gantt') }
 }
 
@@ -247,6 +256,36 @@ describe('panel rendering', () => {
     expect(view.container.querySelector('.gantt-panel-chip')).toBeNull()
     expect(text(view.container, '.gantt-panel-focus-none')).toBe('No focused task')
     expect(q(view.container, '.gantt-panel-row[data-focused="true"]')).toBeNull()
+  })
+
+  it('opens the focused task\'s full details on the Gantt page', async () => {
+    const selected = []
+    const layout = { selectPanel: panelId => selected.push(panelId) }
+    const { app, view } = await renderPanel({
+      [FOCUS]: () => jsonResponse({ ok: true, taskId: 'n1' }),
+    }, { services: { layout } })
+
+    click(buttonByText(view.container, 'Full details'))
+    expect(selected).toEqual(['gantt'])
+
+    const page = mount(createElement(app.page().component))
+    await flush()
+
+    expect(dialogTitle(page.container)).toBe('Edit task · 1.1')
+    expect(q(page.container, 'textarea[data-field="description"]')).not.toBeNull()
+  })
+
+  it('opens the full details when the already focused row is clicked again', async () => {
+    const selected = []
+    const layout = { selectPanel: panelId => selected.push(panelId) }
+    const { view } = await renderPanel({
+      [FOCUS]: () => jsonResponse({ ok: true, taskId: 'n1' }),
+    }, { services: { layout } })
+
+    click(panelRow(view, 'n1'))
+    await flush()
+
+    expect(selected).toEqual(['gantt'])
   })
 
   it('shows no breadcrumb when the persisted focus left the tree', async () => {

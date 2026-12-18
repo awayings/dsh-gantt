@@ -236,6 +236,8 @@ export const DICT_ZH = {
   'panel.focus': '聚焦任务',
   'panel.focusNone': '未聚焦任务',
   'panel.clearFocus': '取消聚焦',
+  'panel.openDetail': '完整详情',
+  'panel.openDetailHint': '在甘特页打开该任务的完整详情',
   'panel.focusError': '更新聚焦失败。',
   'panel.refresh': '刷新任务树',
   'panel.empty': '还没有任务。',

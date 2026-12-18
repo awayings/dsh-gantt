@@ -64,6 +64,7 @@ export const CSS_PANEL = `
   .gantt-panel-btn:hover:not(:disabled) { background: var(--gantt-surface-2); }
   .gantt-panel-btn:disabled { opacity: 0.5; cursor: default; }
   .gantt-panel-btn-icon { width: 26px; padding: 0; font-size: 13px; }
+  .gantt-panel-open { height: 22px; padding: 0 7px; }
   .gantt-panel-clear { height: 22px; padding: 0 7px; margin-left: auto; }
   .gantt-panel-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 0 10px; }
   .gantt-panel-row {
