@@ -30,14 +30,20 @@ function seedTask() {
 }
 
 /** Tool exec context carrying a session with a current turn. */
-const execWithTurn = (turn = 4) => /** @type {any} */ ({
-  agent: { session: { id: 'session-a', snapshotEvents: () => [{ type: 'turn/start', data: { turn } }] } },
+const execWithTurn = (turn = 4, preset = 'gantt-long-run') => /** @type {any} */ ({
+  agent: {
+    session: {
+      id: 'session-a',
+      header: { agentPreset: preset },
+      snapshotEvents: () => [{ type: 'turn/start', data: { turn } }],
+    },
+  },
 })
 
 describe('knowledge tool definitions', () => {
-  it('defines the two model-facing tools with output schemas', () => {
+  it('defines the three model-facing tools with output schemas', () => {
     const tools = knowledgeToolDefinitions(store)
-    expect(tools.map(entry => entry.name)).toEqual([KNOWLEDGE_TOOL_NAMES.save, KNOWLEDGE_TOOL_NAMES.query])
+    expect(tools.map(entry => entry.name)).toEqual([KNOWLEDGE_TOOL_NAMES.save, KNOWLEDGE_TOOL_NAMES.suggest, KNOWLEDGE_TOOL_NAMES.query])
     for (const entry of tools) {
       expect(typeof entry.description).toBe('string')
       expect(entry.output.schema.type).toBe('object')
@@ -46,8 +52,46 @@ describe('knowledge tool definitions', () => {
     const save = /** @type {any} */ (tool(tools, KNOWLEDGE_TOOL_NAMES.save))
     expect(save.parameters.properties.kind.enum).toEqual(['lesson', 'feedback', 'note'])
     expect(save.parameters.required).toEqual(['title', 'content'])
+    const suggest = /** @type {any} */ (tool(tools, KNOWLEDGE_TOOL_NAMES.suggest))
+    expect(suggest.parameters.required).toEqual(['title', 'content'])
     const query = /** @type {any} */ (tool(tools, KNOWLEDGE_TOOL_NAMES.query))
     expect(query.parameters.required).toBeUndefined()
+  })
+
+  it('rejects direct saves from ordinary conversations and points at suggest', async () => {
+    const save = tool(knowledgeToolDefinitions(store), KNOWLEDGE_TOOL_NAMES.save)
+    await expectToolError(
+      save.execute({ title: 'A', content: 'B' }, execWithTurn(2, 'standard')),
+      '普通会话请用 gantt_knowledge_suggest 提交知识建议，由用户在甘特图中确认后才写入知识库',
+    )
+    expect(store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_entries').get()).toEqual({ count: 0 })
+  })
+
+  it('queues an ordinary conversation suggestion without confirming it', async () => {
+    const { task } = seedTask()
+    const suggest = tool(knowledgeToolDefinitions(store), KNOWLEDGE_TOOL_NAMES.suggest)
+    const value = /** @type {any} */ (await suggest.execute(
+      { kind: 'feedback', title: '判定', content: '落在数据采集下', taskId: '1.1', tags: ['归档'] },
+      execWithTurn(3, 'standard'),
+    ))
+    expect(value.ok).toBe(true)
+    expect(value.message).toContain('已提交知识建议「判定」（feedback，关联 1.1')
+    expect(value.message).toContain('待用户在甘特图页面的「知识待确认」里采纳后才写入知识库')
+    expect(value.message).toContain('当前待确认 1/20 条，14 天内未确认自动过期。')
+    expect(suggest.output.render({}, value)).toEqual([{ type: 'text', text: value.message }])
+    expect(store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_entries').get()).toEqual({ count: 0 })
+    expect(store.db.prepare('SELECT title, task_id AS taskId FROM knowledge_suggestions').get())
+      .toEqual({ title: '判定', taskId: task.id })
+  })
+
+  it('reports duplicate pending suggestions without creating another row', async () => {
+    const suggest = tool(knowledgeToolDefinitions(store), KNOWLEDGE_TOOL_NAMES.suggest)
+    const args = { title: 'A', content: 'B' }
+    await suggest.execute(args, execWithTurn(1, 'standard'))
+    const value = /** @type {any} */ (await suggest.execute(args, execWithTurn(2, 'standard')))
+    expect(value.message).toContain('已在待确认队列')
+    expect(value.message).toContain('已刷新有效期')
+    expect(store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_suggestions').get()).toEqual({ count: 1 })
   })
 
   it('saves with task resolution by point number and provenance', async () => {
@@ -173,7 +217,11 @@ describe('registerKnowledgeTools', () => {
       },
     }
     registerKnowledgeTools(/** @type {any} */ (ctx), store)
-    expect(service.layers.map(definition => definition.name)).toEqual([KNOWLEDGE_TOOL_NAMES.save, KNOWLEDGE_TOOL_NAMES.query])
+    expect(service.layers.map(definition => definition.name)).toEqual([
+      KNOWLEDGE_TOOL_NAMES.save,
+      KNOWLEDGE_TOOL_NAMES.suggest,
+      KNOWLEDGE_TOOL_NAMES.query,
+    ])
     expect(disposers).toHaveLength(1)
     disposers[0]()
     expect(service.layers).toEqual([])
@@ -183,7 +231,7 @@ describe('registerKnowledgeTools', () => {
     const service = new FakeToolsService()
     const ctx = { get: () => service }
     registerKnowledgeTools(/** @type {any} */ (ctx), store)
-    expect(service.layers).toHaveLength(2)
+    expect(service.layers).toHaveLength(3)
   })
 
   it('tolerates a missing tools service', () => {

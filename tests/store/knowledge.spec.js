@@ -2,7 +2,19 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import path from 'node:path'
 import { GanttStore, SCHEMA_VERSION } from '../../src/host/store.js'
-import { KNOWLEDGE_KINDS, MAX_QUERY_LIMIT, knowledgeForFocus, queryKnowledge, saveKnowledge } from '../../src/host/store/knowledge.js'
+import {
+  KNOWLEDGE_KINDS,
+  KNOWLEDGE_SUGGESTION_LIMIT,
+  KNOWLEDGE_SUGGESTION_TTL_DAYS,
+  MAX_QUERY_LIMIT,
+  acceptKnowledgeSuggestion,
+  discardKnowledgeSuggestion,
+  knowledgeForFocus,
+  listKnowledgeSuggestions,
+  queryKnowledge,
+  saveKnowledge,
+  suggestKnowledge,
+} from '../../src/host/store/knowledge.js'
 import { expectGanttError, makeTempDir, removeTempDir } from '../helpers/gantt.js'
 
 let store
@@ -104,6 +116,126 @@ describe('saveKnowledge', () => {
   it('stores empty provenance without a conversation or a turn', () => {
     expect(save({ title: 'A', content: 'B' })).toMatchObject({ sessionId: '', turn: null })
     expect(save({ title: 'C', content: 'D' }, { sessionId: 's', turn: 'x' })).toMatchObject({ sessionId: 's', turn: null })
+  })
+})
+
+describe('knowledge suggestions', () => {
+  it('queues a suggestion without writing knowledge_entries', () => {
+    const { task } = seedTask()
+    const result = suggestKnowledge(store, {
+      kind: 'feedback',
+      title: ' 判定反馈 ',
+      content: '落在采集任务下',
+      taskId: task.id,
+      tags: ['归档'],
+    }, { sessionId: 'session-a', turn: 3 }, new Date('2026-12-18T00:00:00.000Z'))
+    expect(result.deduped).toBe(false)
+    expect(result.pendingCount).toBe(1)
+    expect(result.pruned).toBe(0)
+    expect(result.suggestion).toMatchObject({
+      kind: 'feedback',
+      title: '判定反馈',
+      content: '落在采集任务下',
+      taskId: task.id,
+      tags: ['归档'],
+      sessionId: 'session-a',
+      turn: 3,
+      expiresAt: '2027-01-01T00:00:00.000Z',
+    })
+    expect(queryKnowledge(store, {})).toEqual([])
+    expect(listKnowledgeSuggestions(store, { now: new Date('2026-12-18T00:00:00.000Z') }).suggestions)
+      .toEqual([result.suggestion])
+  })
+
+  it('refreshes an identical pending suggestion instead of duplicating it', () => {
+    const now = new Date('2026-12-18T00:00:00.000Z')
+    const first = suggestKnowledge(store, { title: 'A', content: 'B' }, undefined, now)
+    const second = suggestKnowledge(store, { title: 'A', content: 'B' }, undefined, new Date('2026-12-20T00:00:00.000Z'))
+    expect(second.deduped).toBe(true)
+    expect(second.suggestion.id).toBe(first.suggestion.id)
+    expect(second.suggestion.expiresAt).toBe('2027-01-03T00:00:00.000Z')
+    expect(listKnowledgeSuggestions(store).pendingCount).toBe(1)
+  })
+
+  it('expires pending suggestions after the TTL', () => {
+    const now = new Date('2026-12-18T00:00:00.000Z')
+    suggestKnowledge(store, { title: 'A', content: 'B' }, undefined, now)
+    const later = new Date(now.getTime() + (KNOWLEDGE_SUGGESTION_TTL_DAYS + 1) * 24 * 60 * 60 * 1000)
+    const result = listKnowledgeSuggestions(store, { now: later })
+    expect(result.suggestions).toEqual([])
+    expect(result.pruned).toBe(1)
+  })
+
+  it('evicts the oldest pending rows beyond the cap', () => {
+    const base = Date.UTC(2026, 11, 1)
+    for (let index = 1; index <= KNOWLEDGE_SUGGESTION_LIMIT + 3; index += 1) {
+      suggestKnowledge(store, { title: `T${index}`, content: 'C' }, undefined, new Date(base + index * 1000))
+    }
+    const result = listKnowledgeSuggestions(store, { now: new Date(base + 1_000_000) })
+    expect(result.pendingCount).toBe(KNOWLEDGE_SUGGESTION_LIMIT)
+    expect(result.suggestions[0].title).toBe(`T${KNOWLEDGE_SUGGESTION_LIMIT + 3}`)
+    expect(result.suggestions.some(entry => entry.title === 'T1')).toBe(false)
+  })
+
+  it('accepts a suggestion into knowledge_entries and removes it from the queue', () => {
+    const { task } = seedTask()
+    const queued = suggestKnowledge(store, {
+      kind: 'note',
+      title: 'A',
+      content: 'B',
+      taskId: task.id,
+      tags: ['x'],
+    }, { sessionId: 'session-a', turn: 2 }, new Date('2026-12-18T00:00:00.000Z'))
+    const entry = acceptKnowledgeSuggestion(store, queued.suggestion.id, new Date('2026-12-19T00:00:00.000Z'))
+    expect(entry).toMatchObject({
+      id: queued.suggestion.id,
+      kind: 'note',
+      title: 'A',
+      taskId: task.id,
+      tags: ['x'],
+      sessionId: 'session-a',
+      turn: 2,
+      createdAt: '2026-12-19T00:00:00.000Z',
+      updatedAt: '2026-12-19T00:00:00.000Z',
+    })
+    expect(listKnowledgeSuggestions(store).suggestions).toEqual([])
+    expect(queryKnowledge(store, {})).toEqual([entry])
+  })
+
+  it('rejects and removes an expired suggestion on accept', () => {
+    const queued = suggestKnowledge(store, { title: 'A', content: 'B' }, undefined, new Date('2026-12-18T00:00:00.000Z'))
+    const later = new Date('2027-01-02T00:00:00.000Z')
+    expectGanttError(() => acceptKnowledgeSuggestion(store, queued.suggestion.id, later), `knowledge suggestion ${queued.suggestion.id} expired`, 409)
+    expect(listKnowledgeSuggestions(store, { now: later }).pendingCount).toBe(0)
+    expect(queryKnowledge(store, {})).toEqual([])
+  })
+
+  it('discards a suggestion without touching knowledge_entries', () => {
+    const queued = suggestKnowledge(store, { title: 'A', content: 'B' })
+    expect(discardKnowledgeSuggestion(store, queued.suggestion.id)).toMatchObject({ title: 'A' })
+    expect(listKnowledgeSuggestions(store).suggestions).toEqual([])
+    expect(queryKnowledge(store, {})).toEqual([])
+  })
+
+  it('rejects missing or invalid suggestion ids', () => {
+    expectGanttError(() => acceptKnowledgeSuggestion(store, ''), 'id is required')
+    expectGanttError(() => acceptKnowledgeSuggestion(store, 'missing'), 'knowledge suggestion missing was not found', 404)
+    expectGanttError(() => discardKnowledgeSuggestion(store, 'missing'), 'knowledge suggestion missing was not found', 404)
+  })
+
+  it('unlinks a pending suggestion when its task is deleted', () => {
+    const { task } = seedTask()
+    suggestKnowledge(store, { title: 'A', content: 'B', taskId: task.id })
+    store.delete(task.id)
+    expect(listKnowledgeSuggestions(store).suggestions[0].taskId).toBe(null)
+  })
+
+  it('rejects hostile suggestion input through the shared validators', () => {
+    expectGanttError(() => suggestKnowledge(store, /** @type {any} */ ({ content: 'B' })), 'title is required')
+    expectGanttError(() => suggestKnowledge(store, /** @type {any} */ ({ title: 'A' })), 'content is required')
+    expectGanttError(() => suggestKnowledge(store, { title: 'A', content: 'B', kind: 'bad' }), 'kind must be one of lesson, feedback, note')
+    expectGanttError(() => suggestKnowledge(store, { title: 'A', content: 'B', taskId: 'missing' }), 'task missing was not found', 404)
+    expectGanttError(() => suggestKnowledge(store, { title: 'A', content: 'B', tags: [''] }), 'tags[0] must not be empty')
   })
 })
 

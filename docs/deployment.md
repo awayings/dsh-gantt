@@ -246,10 +246,10 @@ delete a tarball you may want to roll back to.
 
 ## 5. Schema contract
 
-The database records its schema in `PRAGMA user_version` (currently **v15**).
+The database records its schema in `PRAGMA user_version` (currently **v16**).
 
 - A build refuses a file written by a newer build instead of writing to it:
-  `refusing to open …: schema v15 is newer than this build supports (v14); run the
+  `refusing to open …: schema v16 is newer than this build supports (v15); run the
   same release for the plugin and gantt-mcp`.
 - Migrations are idempotent and serialized, so the plugin and the sidecar can
   start together after an upgrade without double-migrating.

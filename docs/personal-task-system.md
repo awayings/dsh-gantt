@@ -87,6 +87,7 @@ Every row in `tasks` is a node of the tree. `kind` says where it came from:
 | `task_events` | Append-only task trajectory: action, DSH session, turn, detail, timestamp |
 | `work_sessions` | One content-dedicated main conversation per task: task id, session id, timestamps; the conversation id is unique and the mapping is deleted with its task |
 | `knowledge_entries` | The long-run dispatch layer's judgments and lessons: kind (`lesson`/`feedback`/`note`), title, content, optional task link, tags, provenance; the link is cleared (never the row deleted) when its task goes |
+| `knowledge_suggestions` | Pending knowledge proposals from ordinary conversations: the same fields plus an expiry; at most 20 rows, 14-day TTL; accepted rows move to `knowledge_entries`, discarded or expired rows disappear |
 
 The importer writes the snapshots first, then materializes them into `tasks` in
 the same `BEGIN IMMEDIATE` transaction. A v2 database is backfilled once during
@@ -544,7 +545,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-twelve assistant tools to the host; a conversation model reads the focused task
+thirteen assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 
@@ -694,7 +695,7 @@ user's words into a located task and a delegated execution, nothing else.
   protocol is the entire system prompt; the host task-protocol section never
   binds these sessions, and the dispatcher keeps each round lean by pulling the
   tree through `gantt_context` instead of carrying injected context.
-- **Tools.** The host's eight task tools, the knowledge pair, the delegation
+- **Tools.** The host's eight task tools, the knowledge trio, the delegation
   pair, `web_search`/`web_fetch`, and one local executor tool
   (`gantt_execute`). There is no shell, filesystem, or editing surface: the
   dispatcher never executes.
@@ -720,13 +721,19 @@ user's words into a located task and a delegated execution, nothing else.
   task back (blocked or cancelled because the landing was wrong) as a fresh
   candidate to re-locate, never to re-attach. The persona text is mirrored for
   reading in [long-run-persona.md](long-run-persona.md).
-- **Knowledge.** Judgments and lessons live in `knowledge_entries`, written
-  through the store with the writing session and turn. A query
+- **Knowledge.** Confirmed judgments and lessons live in `knowledge_entries`,
+  written through the store with the writing session and turn. The dispatch
+  preset writes directly with `gantt_knowledge_save`; ordinary conversations
+  submit with `gantt_knowledge_suggest`, and the user confirms or discards the
+  pending row on the Gantt page (or through the suggestion routes) before it
+  enters `knowledge_entries`. The queue is capped at 20 and expires after 14
+  days. A query
   (`gantt_knowledge_query`) reads them back by keyword, linked task, kind, or
-  tag, newest first. Entries are task-linked, and deleting the task clears the
-  link instead of the row: a lesson outlives the task it was learned on. The
-  pair and the delegation pair are globally registered host tools, so ordinary
-  conversations can use them too; a profile's toolbox layer may defer them.
+  tag, newest first, and never returns pending suggestions. Entries are
+  task-linked, and deleting the task clears the link instead of the row: a
+  lesson outlives the task it was learned on. The knowledge trio and the
+  delegation pair are globally registered host tools; a profile's toolbox
+  layer may defer them.
 
 The preset plugin (`src/host/long-run.js`) registers only the preset-scoped
 dispatch manual skill; the host plugin owns the shared store connection and
@@ -833,6 +840,6 @@ the same reason: they need a field or a scheduled job the plugin does not have.
 - [api.md](api.md) — the tree, daily brief, focus, assistant tools, decompose,
   schedule, context, and day routes.
 - [development.md](development.md) — setup, schema and data layers, test layout.
-- [schema-migrations.md](schema-migrations.md) — v2→v15 history and upgrade steps.
+- [schema-migrations.md](schema-migrations.md) — v2→v16 history and upgrade steps.
 - [compatibility.md](compatibility.md) — supported DSH set, the optional
   assistant-tools and right-rail sidebar seams, and known limitations.

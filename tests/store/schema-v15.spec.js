@@ -34,7 +34,7 @@ describe('schema v15', () => {
     expect(names).toContain('change_events')
     expect(names).toContain('metric_snapshots')
     expect(active.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
-    expect(SCHEMA_VERSION).toBe(15)
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(15)
     // The ledger dedupe index backs the idempotent version/commit recording.
     const indexes = /** @type {{ name: string }[]} */ (
       active.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'change_events'").all()
@@ -53,7 +53,7 @@ describe('schema v15', () => {
     older.close()
 
     store = new GanttStore(path.join(dir, 'tasks.db'))
-    expect(store.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 })
+    expect(store.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
     expect(tableNames(store.db)).toContain('change_events')
     expect(tableNames(store.db)).toContain('metric_snapshots')
     expect(store.getRow(created.id)?.title).toBe('Survives the upgrade')
@@ -61,6 +61,6 @@ describe('schema v15', () => {
     // Re-opening the upgraded database takes no action and changes nothing.
     store.close()
     store = new GanttStore(path.join(dir, 'tasks.db'))
-    expect(store.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: 15 })
+    expect(store.db.prepare('PRAGMA user_version').get()).toEqual({ user_version: SCHEMA_VERSION })
   })
 })

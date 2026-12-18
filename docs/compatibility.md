@@ -64,8 +64,8 @@ symbols, never bundle line numbers.
    `dsh-client-connection/lib/types/index.d.ts`; an in-tree usage is
    `dsh-client-file-upload/lib/index.js:179`). The route path is absolute below
    `/api`; `requestBody: 'buffered'` applies the channel's JSON cap; the handler
-   returns a `Response`. `src/host/routes/` registers twenty-nine endpoints (on
-   twenty-eight exact paths; GET and POST share `/api/gantt/agents`) this way
+   returns a `Response`. `src/host/routes/` registers thirty-three endpoints (on
+   thirty-two exact paths; GET and POST share `/api/gantt/agents`) this way
    via `src/host/routes/http.js`.
 3. **A sidebar entry id selects the keyed `main` page.** The sidebar renders
    `sidebar.panellist` entries and calls `ctx.layout.selectPanel(id)`
@@ -122,10 +122,13 @@ symbols, never bundle line numbers.
    deleted. Every tool write also appends to `task_events` with the session id
    and turn index, so task history is traceable without a separate logging call;
    the optional `summary` argument becomes the event detail.
-   The same host entry registers the knowledge pair (`gantt_knowledge_save`,
-   `gantt_knowledge_query`) and the delegation pair (`gantt_agents`,
-   `gantt_delegate`) on that global tools service, so every conversation can
-   use them; a profile's toolbox layer can defer any of them (the standard
+   The same host entry registers the knowledge trio (`gantt_knowledge_save`,
+   `gantt_knowledge_suggest`, `gantt_knowledge_query`) and the delegation pair
+   (`gantt_agents`, `gantt_delegate`) on that global tools service. The tools
+   are globally visible; the save tool rejects ordinary conversations and only
+   the `gantt-long-run` preset writes knowledge directly, while ordinary
+   conversations use `gantt_knowledge_suggest` and the user confirms the pending
+   row. A profile's toolbox layer can defer any of them (the standard
    deployment's `dsh-lazy-tools` keeps the whole `gantt` group lazy). The
    dispatch manual skill remains scoped to the `gantt-long-run` preset. The
    complete inventory, arguments, returns, and closed-loop flows are in

@@ -2,7 +2,7 @@
 
 The SQLite schema ships with the plugin and upgrades in place when the host
 opens the database. `PRAGMA user_version` is the database's version;
-`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (15).
+`SCHEMA_VERSION` in `src/host/store/db.js` is the current build's version (16).
 A database newer than the build is refused, so the plugin and `gantt-mcp` must
 ship from the same release (the release-tarball contract in
 [deployment.md](deployment.md)).
@@ -24,7 +24,8 @@ and its limits are in [compatibility.md](compatibility.md).
 | Task trajectory | `task_events` | `/trajectory`, `gantt_context` `## 任务轨迹（会话与轮次）`, right-rail panel |
 | Work sessions | `work_sessions` | Workbench tab, `/work` routes, assistant tools |
 | Operators | `agents` | Task write-back fields, completion reports, `/agents` |
-| Task knowledge | `knowledge_entries` | The globally registered knowledge pair and focus context |
+| Task knowledge | `knowledge_entries` | The globally registered knowledge tools and focus context |
+| Pending knowledge | `knowledge_suggestions` | Ordinary-conversation knowledge suggestions awaiting user confirmation |
 | Dispatch notices | `dispatch_notices` | The delegation drainer (`notify.js`) |
 | Usage telemetry | `usage_events` | Health page (`/api/gantt/health`), health report aggregation |
 | Change ledger | `change_events` | Timeline page (`/api/gantt/health/timeline`), boot provenance (`store/changes.js`) |
@@ -42,7 +43,7 @@ that rule.
    present, or run `sqlite3 tasks.db 'PRAGMA wal_checkpoint(TRUNCATE)'` first).
 2. Start the new build / restart `dsh web`. No separate migration command
    exists; opening the store performs it.
-3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `15` and `taskCount`
+3. Verify with `GET /api/gantt/meta`: `schemaVersion` is `16` and `taskCount`
    is unchanged on an additive upgrade. `GET /api/gantt/tree` still has the same
    tree and now carries `dailyBrief`; `GET /api/gantt/brief` computes and caches
    today's report; `GET /api/gantt/trajectory` returns an empty `events` array
@@ -55,7 +56,7 @@ that rule.
 
 ## Version history
 
-Schema version 15 adds the append-only `change_events` table (which build went live when, and which checkout commits it carried: `kind` checking `version`/`commit`, a unique `(kind, ref)` index that makes re-recording the same build a no-op, `subject`, `at`, JSON `meta` carrying the parsed task point number) and the `metric_snapshots` table (one tree-quality row per task day, upserted by the 08:00 scheduler and every boot). Both are created by the unconditional `CREATE_SCHEMA` pass and the migration only bumps `PRAGMA user_version` to 15, touching no existing row; a completion marker instead reads `task_events` live, so a deleted task simply stops contributing markers. Schema version 14 adds the append-only `usage_events` table behind the health monitor (`kind`, `tool`, `session_id`, `turn`, `task_id`, `result`, `meta`, `created_at`, plus session/kind indexes). It has no foreign key to `tasks`, so aggregates survive task deletion; the unconditional `CREATE_SCHEMA` pass creates it at open and the migration only bumps `PRAGMA user_version` to 14, touching no existing row. Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
+Schema version 16 adds `knowledge_suggestions`: the pending queue behind ordinary-conversation knowledge proposals (`id`, `kind` CHECK `lesson`/`feedback`/`note`, `title`, `content`, `task_id` referencing `tasks` with `ON DELETE SET NULL`, JSON `tags`, session/turn provenance, `created_at`, `expires_at`). It is created by the unconditional `CREATE_SCHEMA` pass; the migration only bumps `PRAGMA user_version` to 16, touching no existing row, and the queue is pruned to 20 rows with a 14-day expiry by the knowledge facade. Schema version 15 adds the append-only `change_events` table (which build went live when, and which checkout commits it carried: `kind` checking `version`/`commit`, a unique `(kind, ref)` index that makes re-recording the same build a no-op, `subject`, `at`, JSON `meta` carrying the parsed task point number) and the `metric_snapshots` table (one tree-quality row per task day, upserted by the 08:00 scheduler and every boot). Both are created by the unconditional `CREATE_SCHEMA` pass and the migration only bumps `PRAGMA user_version` to 15, touching no existing row; a completion marker instead reads `task_events` live, so a deleted task simply stops contributing markers. Schema version 14 adds the append-only `usage_events` table behind the health monitor (`kind`, `tool`, `session_id`, `turn`, `task_id`, `result`, `meta`, `created_at`, plus session/kind indexes). It has no foreign key to `tasks`, so aggregates survive task deletion; the unconditional `CREATE_SCHEMA` pass creates it at open and the migration only bumps `PRAGMA user_version` to 14, touching no existing row. Schema version 13 adds the `waiting` status to the `tasks` and `dispatch_notices` CHECK constraints and the `blocked_reason` task column; schema version 12 normalizes the `sort_order` slots that permanent point
 numbers derive from; schema version 11 adds the `dispatch_notices` ledger behind the remote
 completion notice; schema version 10 adds the `knowledge_entries` table behind
 the knowledge tool pair; schema version 9 adds the task
@@ -68,6 +69,8 @@ trajectory; version 4 had added the persisted daily brief report; version 3 had
 already unified the plugin's two previous datasets into one working tree.
 
 **v13 → v14 upgrade:** additive only: `usage_events` is created if absent by the base schema pass; no existing table or row is touched, so a v13 database opens unchanged and `schemaVersion` becomes `14`. The first tool call after the upgrade writes the first telemetry row.
+
+**v15 → v16 upgrade:** additive only: `knowledge_suggestions` is created if absent by the base schema pass; no existing table or row is touched, so a v15 database opens unchanged and `schemaVersion` becomes `16`. Pending suggestions start empty and no knowledge entry is rewritten. The 14-day expiry and 20-row cap are enforced by application cleanup, not a trigger; a database opened only by an older build simply ignores the table.
 
 **v14 → v15 upgrade:** additive only: `change_events` and `metric_snapshots` are created if absent by the base schema pass; no existing table or row is touched, so a v14 database opens unchanged and `schemaVersion` becomes `15`. The boot after the upgrade records the running version and (on a checkout deployment) its commits as the first ledger rows, and the first snapshot refresh writes today's tree row. A schema bump under an unchanged release version can leave the MCP sidecar on an earlier `runtime/<v>`; it then refuses the migrated database (`schema v15 is newer than this build supports (v14)`) and crash-loops until the sidecar runtime is re-extracted from a build with `SCHEMA_VERSION = 15` (the [2026-12-15 restart record](notes/2026-12-15-schema-v15-restart.md)).
 

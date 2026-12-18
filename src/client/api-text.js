@@ -44,4 +44,16 @@ export const API_TEXT = {
     en: 'Insert a small demo tree when the database is empty.',
     zh: '数据库为空时插入一组示例任务。',
   },
+  '/api/gantt/knowledge/suggestions': {
+    en: 'List pending knowledge suggestions awaiting user confirmation.',
+    zh: '列出等待用户确认的知识建议。',
+  },
+  '/api/gantt/knowledge/suggestions/accept': {
+    en: 'Confirm one pending suggestion and write it to the knowledge store. Body: { id }.',
+    zh: '采纳一条待确认建议并写入知识库。Body：{ id }。',
+  },
+  '/api/gantt/knowledge/suggestions/discard': {
+    en: 'Discard one pending suggestion without writing it. Body: { id }.',
+    zh: '丢弃一条待确认建议，不写入知识库。Body：{ id }。',
+  },
 }

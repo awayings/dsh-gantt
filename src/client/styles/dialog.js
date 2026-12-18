@@ -177,4 +177,37 @@ export const CSS_DIALOG = `
     background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 16%, transparent);
     color: var(--dsw-alias-state-success-primary);
       }
+  .gantt-knowledge-list { display: flex; flex-direction: column; gap: 10px; }
+  .gantt-knowledge-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--gantt-line);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--gantt-bg) 55%, transparent);
+  }
+  .gantt-knowledge-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .gantt-knowledge-kind {
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--gantt-accent) 30%, transparent);
+    background: color-mix(in srgb, var(--gantt-accent) 9%, transparent);
+    color: var(--gantt-accent);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .gantt-knowledge-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+  .gantt-knowledge-meta { font-size: 11px; color: var(--gantt-muted); }
+  .gantt-knowledge-content {
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 160px;
+    overflow: auto;
+    user-select: text;
+  }
+  .gantt-knowledge-tags { display: flex; flex-wrap: wrap; gap: 5px; }
+  .gantt-knowledge-actions { display: flex; justify-content: flex-end; gap: 8px; }
 `

@@ -60,6 +60,7 @@ describe('plugin entry', () => {
       TOOL_NAMES.capture,
       TOOL_NAMES.suggestLanding,
       KNOWLEDGE_TOOL_NAMES.save,
+      KNOWLEDGE_TOOL_NAMES.suggest,
       KNOWLEDGE_TOOL_NAMES.query,
       DISPATCH_TOOL_NAMES.agents,
       DISPATCH_TOOL_NAMES.delegate,

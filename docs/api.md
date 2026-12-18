@@ -14,12 +14,13 @@ origin allowlist is involved.
   and `x-content-type-options: nosniff`.
 - The page's **API** button shows the resolved database path and this endpoint
   catalog at runtime (`GET /api/gantt/meta`).
-- The schema is version 15: one working tree in `tasks` (track roots, imported
+- The schema is version 16: one working tree in `tasks` (track roots, imported
   nodes, decomposed and manual tasks), the persisted daily brief report,
   per-conversation `focus` rows, the append-only `task_events` trajectory, the
   `work_sessions` mapping from a task to its dedicated main conversation, the
   `agents` operator registry, each task's `tags` label array, the
-  `knowledge_entries` store behind the globally registered knowledge pair,
+  `knowledge_entries` store behind the globally registered knowledge tools,
+  the pending `knowledge_suggestions` queue awaiting user confirmation,
   and the `dispatch_notices` ledger behind remote completion notices.
   The domain model is in [personal-task-system.md](personal-task-system.md);
   the schema history in [schema-migrations.md](schema-migrations.md) and
@@ -60,10 +61,13 @@ Base URL: the origin printed by your own `dsh web` launch, for example
 | `POST` | `/api/gantt/plan/import` | `{ dir?, year? }` | `200 { ok, dir, imported }` |
 | `GET` | `/api/gantt/brief` | `?date=YYYY-MM-DD` | `200 { ok, today, date, brief, cached }` |
 | `POST` | `/api/gantt/brief/compute` | `{ date? }` | `200 { ok, today, date, brief, cached: false }` |
+| `GET` | `/api/gantt/knowledge/suggestions` | — | `200 { ok, suggestions, pendingCount, pruned, limit, ttlDays }` |
+| `POST` | `/api/gantt/knowledge/suggestions/accept` | `{ id }` | `200 { ok, entry }` |
+| `POST` | `/api/gantt/knowledge/suggestions/discard` | `{ id }` | `200 { ok, discarded }` |
 | `GET` | `/api/gantt/health` | `?days=1..365` (default 30) | `200 { ok, generatedAt, days, since, tree, classification, context, tools, sessions, alerts }` |
 | `GET` | `/api/gantt/health/timeline` | `?days=1..365` (default 90) | `200 { ok, generatedAt, days, since, series, changes }` |
 
-Thirty endpoints are registered on twenty-nine exact paths (GET and POST
+Thirty-three endpoints are registered on thirty-two exact paths (GET and POST
 share `/api/gantt/agents`; the connection service rejects duplicate paths).
 Routes that read a body require a JSON object; any other JSON value is rejected
 with `400`. `GET` routes and `seed` do
@@ -912,7 +916,7 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
   "statuses": ["todo", "in_progress", "waiting", "blocked", "done", "cancelled"],
   "kinds": ["track", "node", "task"],
   "linkTypes": ["memory", "file", "url", "task", "note"],
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "taskCount": 54,
   "engine": "node:sqlite",
   "endpoints": [
@@ -922,8 +926,31 @@ curl -s http://127.0.0.1:3080/api/gantt/meta
 ```
 
 `dbPath` is the resolved absolute path (`:memory:` for an in-memory store);
-`endpoints` is the host's own thirty-entry route catalog (abbreviated above);
+`endpoints` is the host's own thirty-three-entry route catalog (abbreviated above);
 `taskCount` counts every row of the unified tree.
+
+## Review knowledge suggestions
+
+Ordinary conversations cannot write `knowledge_entries` directly. Their
+`gantt_knowledge_suggest` tool queues a pending row in `knowledge_suggestions`;
+the Gantt page's **Pending knowledge** dialog and these routes are the user's
+confirmation surface. Confirming copies the row into `knowledge_entries` and
+removes it from the queue; discarding removes it without writing. The queue
+keeps at most 20 rows, expires unconfirmed rows after 14 days, and prunes
+expired and excess rows on every list or add.
+
+```sh
+curl -s http://127.0.0.1:3080/api/gantt/knowledge/suggestions
+curl -s -X POST http://127.0.0.1:3080/api/gantt/knowledge/suggestions/accept \
+  -H 'content-type: application/json' -d '{"id":"<suggestion-id>"}'
+curl -s -X POST http://127.0.0.1:3080/api/gantt/knowledge/suggestions/discard \
+  -H 'content-type: application/json' -d '{"id":"<suggestion-id>"}'
+```
+
+`GET` returns each suggestion with its provenance, expiry, and resolved task
+label (`task: { id, label, title }`, or `null` when unlinked). `accept` returns
+the new entry; `discard` returns the discarded id. A missing or empty id is a
+`400`, an unknown suggestion is a `404`, and an expired suggestion is a `409`.
 
 ## Create a task
 
@@ -1422,7 +1449,7 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
 
 ## Assistant tools
 
-The host registers twelve model-facing tools on the DSH tools service. This page
+The host registers thirteen model-facing tools on the DSH tools service. This page
 is the HTTP JSON API reference; the tool inventory, arguments, returns, prompt
 context, and closed-loop workflows live in the standalone
 [Assistant tools reference](tools.md).

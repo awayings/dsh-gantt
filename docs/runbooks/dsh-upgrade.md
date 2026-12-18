@@ -104,7 +104,7 @@ dsh web --no-open
 Open the printed tokenized URL once, copy the session cookie (its name carries
 a per-instance suffix, `dsh-auth-<suffix>`), and run the pass. Two values in
 that page go stale as the schema grows: `meta` must return
-`schemaVersion: 14`, and the endpoint catalog must contain 29 routes.
+`schemaVersion: 16`, and the endpoint catalog must contain 32 route paths.
 
 ## 6 · Manual GUI checklist
 

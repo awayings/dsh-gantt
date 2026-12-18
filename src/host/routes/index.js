@@ -8,6 +8,7 @@ import { briefComputeRoute, briefRoute } from './brief.js'
 import { registerRouteGroup } from './http.js'
 import { focusRoute, setFocusRoute, trajectoryRoute } from './focus.js'
 import { healthRoute, timelineRoute } from './health.js'
+import { acceptKnowledgeSuggestionRoute, discardKnowledgeSuggestionRoute, knowledgeSuggestionsRoute } from './knowledge.js'
 import { contextRoute, metaRoute, seedRoute } from './meta.js'
 import { dayRoute, planImportRoute, planStatusRoute } from './plan.js'
 import { createTaskRoute, decomposeRoute, deleteTaskRoute, scheduleTaskRoute, splitTaskRoute, statusRoute, treeRoute, updateTaskRoute } from './tasks.js'
@@ -47,6 +48,9 @@ const ROUTES = [
   contextRoute,
   briefRoute,
   briefComputeRoute,
+  knowledgeSuggestionsRoute,
+  acceptKnowledgeSuggestionRoute,
+  discardKnowledgeSuggestionRoute,
   healthRoute,
   timelineRoute,
 ]

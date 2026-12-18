@@ -6,7 +6,9 @@
 
 import { flattenTree } from './tree.js'
 import { resolveTaskId, sessionOriginOf } from './tools.js'
-import { KNOWLEDGE_KINDS, queryKnowledge, saveKnowledge } from './store/knowledge.js'
+import { GanttError } from './errors.js'
+import { KNOWLEDGE_KINDS, queryKnowledge, saveKnowledge, suggestKnowledge } from './store/knowledge.js'
+import { agentPresetOf } from './telemetry.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 /** @typedef {import('./tools.js').GanttTool} GanttTool */
@@ -16,7 +18,11 @@ import { KNOWLEDGE_KINDS, queryKnowledge, saveKnowledge } from './store/knowledg
 export const KNOWLEDGE_TOOL_NAMES = {
   save: 'gantt_knowledge_save',
   query: 'gantt_knowledge_query',
+  suggest: 'gantt_knowledge_suggest',
 }
+
+/** The only preset whose dispatcher writes straight through the confirmation gate. */
+const DIRECT_SAVE_PRESET = 'gantt-long-run'
 
 /** Content characters one query result renders per entry. */
 const EXCERPT_CHARS = 240
@@ -70,7 +76,7 @@ export function knowledgeToolDefinitions(store) {
   return [
     {
       name: KNOWLEDGE_TOOL_NAMES.save,
-      description: '把一条任务判定知识写入甘特图知识库：为什么落在某个任务、对这次判定的评价与反馈、可复用的经验教训。任务定位后收尾前调用；taskId 指向落点任务。知识存进库表，不留在对话里。',
+      description: '把一条任务判定知识直接写入甘特图知识库：为什么落在某个任务、对这次判定的评价与反馈、可复用的经验教训。仅甘特长城派发会话直接写入；普通会话会被拒绝，请改用 gantt_knowledge_suggest 提交待确认建议。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -94,8 +100,11 @@ export function knowledgeToolDefinitions(store) {
         render: (_args, value) => [{ type: 'text', text: value.message }],
       },
       async execute(args, exec) {
-        const taskId = typeof args.taskId === 'string' && args.taskId.trim() !== '' ? resolveTaskId(store, args.taskId) : null
         const origin = sessionOriginOf(exec)
+        if (origin !== undefined && agentPresetOf(exec) !== DIRECT_SAVE_PRESET) {
+          throw new GanttError('普通会话请用 gantt_knowledge_suggest 提交知识建议，由用户在甘特图中确认后才写入知识库')
+        }
+        const taskId = typeof args.taskId === 'string' && args.taskId.trim() !== '' ? resolveTaskId(store, args.taskId) : null
         const entry = saveKnowledge(store, {
           id: args.id,
           kind: args.kind,
@@ -107,6 +116,49 @@ export function knowledgeToolDefinitions(store) {
         const linked = entry.taskId === null ? '未关联任务' : `关联 ${taskLabel(/** @type {any} */ (store.getNode(entry.taskId)))}`
         const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
         return { ok: true, message: `已保存知识「${entry.title}」（${entry.kind}，${linked}）。${recorded}` }
+      },
+    },
+    {
+      name: KNOWLEDGE_TOOL_NAMES.suggest,
+      description: '普通会话把一条任务判定知识提交为待确认建议：为什么落在某个任务、对这次判定的评价与反馈、可复用的经验教训。用户确认前不会写入知识库；用户在甘特图页面的「知识待确认」里查看、采纳或丢弃。taskId 指向落点任务。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: [...KNOWLEDGE_KINDS], description: '可选，默认 lesson：lesson=经验教训、feedback=对一次判定的评价反馈、note=一般笔记。' },
+          title: { type: 'string', description: '一句话标题。' },
+          content: { type: 'string', description: '正文：判定依据、评价、经验或教训（最多 4000 字符）。' },
+          taskId: { type: 'string', description: '可选，关联的落点任务：内部 id、点号 id 或编号（如 1.8.1）。' },
+          tags: { type: 'array', items: { type: 'string' }, description: '可选，标签，最多 20 个。' },
+        },
+        required: ['title', 'content'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
+          required: ['ok', 'message'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message }],
+      },
+      async execute(args, exec) {
+        const taskId = typeof args.taskId === 'string' && args.taskId.trim() !== '' ? resolveTaskId(store, args.taskId) : null
+        const result = suggestKnowledge(store, {
+          kind: args.kind,
+          title: args.title,
+          content: args.content,
+          taskId,
+          tags: args.tags,
+        }, sessionOriginOf(exec))
+        const suggestion = result.suggestion
+        const linked = suggestion.taskId === null ? '未关联任务' : `关联 ${taskLabel(/** @type {any} */ (store.getNode(suggestion.taskId)))}`
+        const head = result.deduped
+          ? `知识建议「${suggestion.title}」已在待确认队列（${suggestion.kind}，${linked}，建议 ${suggestion.id}），已刷新有效期。`
+          : `已提交知识建议「${suggestion.title}」（${suggestion.kind}，${linked}，建议 ${suggestion.id}）。`
+        const tail = `待用户在甘特图页面的「知识待确认」里采纳后才写入知识库；当前待确认 ${result.pendingCount}/${result.limit} 条，${result.ttlDays} 天内未确认自动过期。`
+        const pruned = result.pruned > 0 ? `已清理 ${result.pruned} 条过期或超量的旧建议。` : ''
+        return { ok: true, message: `${head}${tail}${pruned}` }
       },
     },
     {

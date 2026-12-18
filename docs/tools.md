@@ -1,6 +1,6 @@
 # Assistant tools
 
-The host registers **twelve** model-facing tools on the DSH **tools service**
+The host registers **thirteen** model-facing tools on the DSH **tools service**
 for every conversation. The tools are global in the same sense as the task
 tree: one shared SQLite store, with the conversation's focus read per
 conversation. The plugin never calls an LLM itself; the normal DSH model
@@ -21,7 +21,7 @@ registration only; whether a schema is eager is profile configuration.
 ## Inventory
 
 Registration order is the order below: the eight task-tree tools, then the
-knowledge pair, then the delegation pair.
+knowledge trio, then the delegation pair.
 
 | # | Tool | Group | Mode |
 | --- | --- | --- | --- |
@@ -33,12 +33,13 @@ knowledge pair, then the delegation pair.
 | 6 | `gantt_create_task` | task tree | write |
 | 7 | `gantt_capture` | task tree | write |
 | 8 | `gantt_suggest_landing` | task tree | read |
-| 9 | `gantt_knowledge_save` | knowledge | write |
-| 10 | `gantt_knowledge_query` | knowledge | read |
-| 11 | `gantt_agents` | delegation | read |
-| 12 | `gantt_delegate` | delegation | write (launch) |
+| 9 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
+| 10 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
+| 11 | `gantt_knowledge_query` | knowledge | read |
+| 12 | `gantt_agents` | delegation | read |
+| 13 | `gantt_delegate` | delegation | write (launch) |
 
-Four nearby surfaces are **not** part of these twelve:
+Four nearby surfaces are **not** part of these thirteen:
 
 - `gantt_execute` is the DSH subagent plugin's alias configured inside the
   `gantt-long-run` preset (`toolName: gantt_execute`); the Gantt plugin does not
@@ -244,13 +245,24 @@ changing the tree.
 
 ## Knowledge tools
 
-The knowledge pair shares the same host tools service as the task tree and
-uses the same SQLite database. Entries live in `knowledge_entries`; deleting a
-linked task clears the link rather than deleting the lesson.
+The knowledge trio shares the same host tools service as the task tree and
+uses the same SQLite database. Confirmed entries live in `knowledge_entries`;
+deleting a linked task clears the link rather than deleting the lesson.
+Ordinary conversations never write that table directly: `gantt_knowledge_save`
+returns a `400` there, and they submit through `gantt_knowledge_suggest`
+instead. Suggestions wait in `knowledge_suggestions` until the user confirms
+or discards them on the Gantt page's **Pending knowledge** dialog or through
+the three HTTP routes in [api.md](api.md). The queue keeps at most 20 pending
+suggestions, expires unconfirmed ones after 14 days, and prunes expired and
+excess rows on every list or add. Pending suggestions are neither injected
+into focus context nor returned by `gantt_knowledge_query`.
 
 ### `gantt_knowledge_save`
 
-Write or replace one task-judgment knowledge entry.
+Write or replace one task-judgment knowledge entry immediately. This is the
+`gantt-long-run` dispatch preset's direct path; an ordinary conversation's
+call is refused with a pointer to `gantt_knowledge_suggest`. Calls without a
+conversation (manual harnesses) keep the direct write.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
@@ -264,6 +276,24 @@ Write or replace one task-judgment knowledge entry.
 Returns `{ ok: true, message: string }`. The writing session and turn are
 stored on the entry. User-confirmed ownership maps and fixed landing rules
 belong here with the landing task id.
+
+### `gantt_knowledge_suggest`
+
+Submit one task-judgment knowledge entry for user confirmation.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `kind` | no | Default `lesson`; `lesson`, `feedback`, or `note` |
+| `title` | yes | One-line title |
+| `content` | yes | Body: decision basis, feedback, experience, or lesson; up to 4000 characters |
+| `taskId` | no | Linked landing task: internal id, `ref`, or dotted number |
+| `tags` | no | Up to 20 tags |
+
+Returns `{ ok: true, message: string }` with the suggestion id and the queue's
+current count, limit, and TTL. The writing session and turn stay on the
+pending row and move to the confirmed entry on acceptance. An identical
+pending suggestion refreshes its expiry instead of creating a duplicate.
+Nothing enters `knowledge_entries` until the user clicks **Confirm**.
 
 ### `gantt_knowledge_query`
 
@@ -280,7 +310,8 @@ Query past task judgments and lessons.
 Returns `{ ok: true, markdown: string }`, newest first, with each entry's id,
 linked task, date, tags, kind, and a 240-code-point content excerpt. It is the
 explicit read half of the knowledge loop; linked entries are also injected
-automatically into a focused conversation's prompt.
+automatically into a focused conversation's prompt. Only confirmed entries are
+visible here.
 
 ## Delegation tools
 
@@ -329,7 +360,7 @@ the worker's report and does not poll.
 Closed here means the supported lifecycle has no dangling tool result: every
 write returns a label accepted by the next read or write, and every read that
 the protocol depends on has a concrete follow-up. It does not mean these
-twelve tools mirror every HTTP or MCP operation — the boundary is listed
+thirteen tools mirror every HTTP or MCP operation — the boundary is listed
 below.
 
 ### New work with no focus
@@ -347,7 +378,7 @@ gantt_suggest_landing { title, doneWhen?, description?, inspiration? }
         └─ ambiguous / orphan ──────────▶ ask the user, or re-call with a candidate parent/id
                                                   │
                                                   ▼
-                                    gantt_knowledge_save (the judgment, with taskId)
+                                    gantt_knowledge_suggest (the judgment, with taskId)
 ```
 
 The landing suggestion is read-only. `gantt_create_task` and `gantt_capture`
@@ -408,7 +439,7 @@ change if the conversation needs the updated chain or trajectory.
 ### Knowledge reuse
 
 ```text
-gantt_knowledge_query ──▶ decision ──▶ gantt_knowledge_save { taskId, ... }
+gantt_knowledge_query ──▶ decision ──▶ gantt_knowledge_suggest { taskId, ... }
         ▲                                         │
         └──────────── next focus / next query ◀──┘
 ```
@@ -448,7 +479,7 @@ blocked/cancelled because the landing was wrong becomes a new landing
 candidate, not a reason to re-delegate blindly.
 
 The local alternative is the `gantt-long-run` preset's `gantt_execute`, which
-starts a standard-mode subagent. It is outside the twelve-tool registration
+starts a standard-mode subagent. It is outside the thirteen-tool registration
 and has its own completion return path; it is listed here so the two dispatch
 paths are not confused. See [long-run-persona.md](long-run-persona.md).
 
@@ -467,8 +498,8 @@ the MCP worker surface:
 | Register/list agents, report a worker completion | HTTP agent routes and MCP tools; `gantt_agents` only lists |
 | Daily brief, day plan, plan status/import, context export, health/timeline | HTTP routes only |
 | Register a remote worker or expose the external worker surface | gantt MCP server (thirteen tools) |
-| Knowledge entries (create, query, replace, delete) | No HTTP/MCP route; the DSH knowledge tools create, query, and replace; no delete surface exists |
-| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these twelve |
+| Knowledge entries (create, query, replace, delete) | No HTTP/MCP route; the DSH knowledge tools create, query, and replace; no delete surface exists for confirmed entries. Pending suggestions are reviewed through the three `/api/gantt/knowledge/suggestions` routes |
+| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these thirteen |
 
 Those boundaries are why the HTTP API still exists alongside the assistant
 tools. If a flow needs one of those capabilities, the model should use the

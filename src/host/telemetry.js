@@ -18,6 +18,17 @@ export function sessionIdOf(exec) {
   return typeof id === 'string' ? id : ''
 }
 
+/**
+ * Agent preset id of the conversation driving one tool call, or '' when it is
+ * unavailable (manual calls, older host records, unit harnesses).
+ * @param {any} exec
+ * @returns {string}
+ */
+export function agentPresetOf(exec) {
+  const preset = exec?.agent?.session?.header?.agentPreset
+  return typeof preset === 'string' ? preset : ''
+}
+
 /** Turn index that owns the current tool call, read from the durable log so it
  * survives a resume; null when the session is unavailable.
  * @param {any} exec

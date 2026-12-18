@@ -5,6 +5,7 @@ import { ApiDialog } from '../dialogs/api.js'
 import { CaptureDialog } from '../dialogs/capture.js'
 import { ContextDialog } from '../dialogs/context.js'
 import { DecomposeDialog } from '../dialogs/decompose.js'
+import { KnowledgeDialog } from '../dialogs/knowledge.js'
 import { ScheduleDialog } from '../dialogs/schedule.js'
 import { SplitDialog } from '../dialogs/split.js'
 import { TaskDialog } from '../dialogs/task.js'
@@ -516,6 +517,13 @@ export function GanttPage({ ctx }) {
       locale,
       onClose: () => setDialog(null),
     })
+  } else if (dialog?.type === 'knowledge') {
+    dialogNode = h(KnowledgeDialog, {
+      key: 'knowledge',
+      t,
+      locale,
+      onClose: () => setDialog(null),
+    })
   }
   const panelId = workOn && panelTaskId !== null && byId.has(panelTaskId) ? panelTaskId : null
   const content = tasks.length === 0
@@ -644,6 +652,7 @@ export function GanttPage({ ctx }) {
         h('button', { className: 'gantt-btn gantt-icon-btn', type: 'button', title: t('actions.prev'), 'aria-label': t('actions.prev'), onClick: () => shift(-1) }, '‹'),
         h('button', { className: 'gantt-btn', type: 'button', onClick: goToday }, t('actions.today')),
         h('button', { className: 'gantt-btn gantt-icon-btn', type: 'button', title: t('actions.next'), 'aria-label': t('actions.next'), onClick: () => shift(1) }, '›'),
+        h('button', { className: 'gantt-btn', type: 'button', onClick: () => setDialog({ type: 'knowledge' }) }, t('actions.knowledge')),
         h('button', { className: 'gantt-btn', type: 'button', onClick: () => setDialog({ type: 'context' }) }, t('actions.context')),
         h('button', { className: 'gantt-btn', type: 'button', onClick: () => setDialog({ type: 'api' }) }, t('actions.api')),
         h('button', {

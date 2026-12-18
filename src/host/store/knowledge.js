@@ -19,13 +19,31 @@ export const KNOWLEDGE_KINDS = ['lesson', 'feedback', 'note']
 export const DEFAULT_QUERY_LIMIT = 8
 export const MAX_QUERY_LIMIT = 50
 
+/** Pending suggestions kept before the oldest is evicted. */
+export const KNOWLEDGE_SUGGESTION_LIMIT = 20
+
+/** Days a pending suggestion stays reviewable before it expires. */
+export const KNOWLEDGE_SUGGESTION_TTL_DAYS = 14
+
 /** Column names one knowledge row carries, snake_case in storage, camelCase out. */
 const KNOWLEDGE_SELECT = 'SELECT id, kind, title, content, task_id AS taskId, tags, session_id AS sessionId, turn, created_at AS createdAt, updated_at AS updatedAt FROM knowledge_entries'
+
+/** The same shape for a pending suggestion, plus its expiry. */
+const SUGGESTION_SELECT = 'SELECT id, kind, title, content, task_id AS taskId, tags, session_id AS sessionId, turn, created_at AS createdAt, expires_at AS expiresAt FROM knowledge_suggestions'
 
 /** One saved knowledge entry.
  * @typedef {{ id: string, kind: string, title: string, content: string,
  * taskId: string | null, tags: string[], sessionId: string, turn: number | null,
  * createdAt: string, updatedAt: string }} KnowledgeEntry */
+
+/** One pending knowledge suggestion waiting for user confirmation.
+ * @typedef {{ id: string, kind: string, title: string, content: string,
+ * taskId: string | null, tags: string[], sessionId: string, turn: number | null,
+ * createdAt: string, expiresAt: string }} KnowledgeSuggestion */
+
+/** Result of adding one suggestion, with the cleanup it triggered.
+ * @typedef {{ suggestion: KnowledgeSuggestion, deduped: boolean,
+ * pendingCount: number, pruned: number, limit: number, ttlDays: number }} KnowledgeSuggestionResult */
 
 /** Fields {@link saveKnowledge} accepts; `id` replaces an existing entry.
  * @typedef {{ id?: unknown, kind?: unknown, title: unknown, content: unknown,
@@ -96,6 +114,39 @@ function knowledgeRow(store, id) {
 }
 
 /**
+ * Read one pending suggestion in its camelCase form, or null.
+ * @param {GanttStore} store
+ * @param {string} id
+ * @returns {KnowledgeSuggestion | null}
+ */
+function suggestionRow(store, id) {
+  const row = /** @type {any} */ (store.db.prepare(`${SUGGESTION_SELECT} WHERE id = ?`).get(id))
+  return row === undefined ? null : { ...row, tags: parseTagsJson(row.tags) }
+}
+
+/**
+ * Drop expired suggestions and, when needed, the oldest pending rows to keep
+ * the queue at or below the cap. `reserve` is the row about to be inserted.
+ * @param {GanttStore} store
+ * @param {string} nowIso
+ * @param {number} [reserve]
+ * @returns {number} rows removed
+ */
+function pruneSuggestions(store, nowIso, reserve = 0) {
+  const expired = store.db.prepare('DELETE FROM knowledge_suggestions WHERE expires_at <= ?').run(nowIso)
+  let removed = Number(expired.changes)
+  const total = /** @type {{ count: number }} */ (store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_suggestions').get()).count
+  const surplus = total + reserve - KNOWLEDGE_SUGGESTION_LIMIT
+  if (surplus <= 0) return removed
+  const ids = /** @type {{ id: string }[]} */ (
+    store.db.prepare('SELECT id FROM knowledge_suggestions ORDER BY created_at ASC, rowid ASC LIMIT ?').all(surplus)
+  )
+  const remove = store.db.prepare('DELETE FROM knowledge_suggestions WHERE id = ?')
+  for (const { id } of ids) removed += Number(remove.run(id).changes)
+  return removed
+}
+
+/**
  * Normalize one entry body: required non-empty text within the shared
  * description cap.
  * @param {unknown} value
@@ -142,6 +193,133 @@ export function saveKnowledge(store, input, origin) {
       .run(kind, title, content, taskId, tags, sessionId, turn, now, id)
   }
   return /** @type {KnowledgeEntry} */ (knowledgeRow(store, id))
+}
+
+/**
+ * Queue one knowledge suggestion for user confirmation. Ordinary sessions
+ * cannot write `knowledge_entries` directly, so this is their write surface.
+ * Expired rows and the oldest rows beyond the cap are pruned on every add; a
+ * byte-identical pending suggestion is refreshed instead of duplicated.
+ * @param {GanttStore} store
+ * @param {KnowledgeInput} input
+ * @param {KnowledgeProvenance} [origin]
+ * @param {Date} [now]
+ * @returns {KnowledgeSuggestionResult}
+ */
+export function suggestKnowledge(store, input, origin, now = new Date()) {
+  const kind = normalizeKind(input.kind)
+  const title = normalizeTitle(input.title)
+  const content = normalizeContent(input.content)
+  const taskId = normalizeTaskId(store, input.taskId)
+  const tags = JSON.stringify(normalizeTags(input.tags))
+  const sessionId = typeof origin?.sessionId === 'string' ? origin.sessionId : ''
+  const turn = origin !== undefined && Number.isInteger(origin.turn) ? origin.turn : null
+  const nowIso = now.toISOString()
+  const expiresAt = new Date(now.getTime() + KNOWLEDGE_SUGGESTION_TTL_DAYS * 24 * 60 * 60 * 1000).toISOString()
+  return store.transaction(() => {
+    const prunedExpired = pruneSuggestions(store, nowIso, 0)
+    const existing = /** @type {any} */ (store.db
+      .prepare(`${SUGGESTION_SELECT} WHERE kind = ? AND title = ? AND content = ? AND task_id IS ? AND tags = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`)
+      .get(kind, title, content, taskId, tags))
+    if (existing !== undefined) {
+      store.db.prepare('UPDATE knowledge_suggestions SET expires_at = ? WHERE id = ?').run(expiresAt, existing.id)
+      const pendingCount = /** @type {{ count: number }} */ (store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_suggestions').get()).count
+      return {
+        suggestion: { ...existing, tags: parseTagsJson(existing.tags), expiresAt },
+        deduped: true,
+        pendingCount,
+        pruned: prunedExpired,
+        limit: KNOWLEDGE_SUGGESTION_LIMIT,
+        ttlDays: KNOWLEDGE_SUGGESTION_TTL_DAYS,
+      }
+    }
+    const pruned = prunedExpired + pruneSuggestions(store, nowIso, 1)
+    const id = randomUUID()
+    store.db
+      .prepare('INSERT INTO knowledge_suggestions (id, kind, title, content, task_id, tags, session_id, turn, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, kind, title, content, taskId, tags, sessionId, turn, nowIso, expiresAt)
+    const pendingCount = /** @type {{ count: number }} */ (store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_suggestions').get()).count
+    return {
+      suggestion: /** @type {KnowledgeSuggestion} */ (suggestionRow(store, id)),
+      deduped: false,
+      pendingCount,
+      pruned,
+      limit: KNOWLEDGE_SUGGESTION_LIMIT,
+      ttlDays: KNOWLEDGE_SUGGESTION_TTL_DAYS,
+    }
+  })
+}
+
+/**
+ * List pending suggestions newest first, pruning expired and excess rows.
+ * @param {GanttStore} store
+ * @param {{ now?: Date }} [options]
+ * @returns {{ suggestions: KnowledgeSuggestion[], pendingCount: number,
+ * pruned: number, limit: number, ttlDays: number }}
+ */
+export function listKnowledgeSuggestions(store, options = {}) {
+  const now = options.now ?? new Date()
+  return store.transaction(() => {
+    const pruned = pruneSuggestions(store, now.toISOString(), 0)
+    const suggestions = /** @type {any[]} */ (
+      store.db.prepare(`${SUGGESTION_SELECT} ORDER BY created_at DESC, rowid DESC`).all()
+    ).map(row => ({ ...row, tags: parseTagsJson(row.tags) }))
+    return {
+      suggestions,
+      pendingCount: suggestions.length,
+      pruned,
+      limit: KNOWLEDGE_SUGGESTION_LIMIT,
+      ttlDays: KNOWLEDGE_SUGGESTION_TTL_DAYS,
+    }
+  })
+}
+
+/**
+ * Confirm one suggestion: copy it into `knowledge_entries` and remove it from
+ * the pending queue in one transaction. Expired suggestions are rejected.
+ * @param {GanttStore} store
+ * @param {unknown} value
+ * @param {Date} [now]
+ * @returns {KnowledgeEntry}
+ */
+export function acceptKnowledgeSuggestion(store, value, now = new Date()) {
+  if (typeof value !== 'string' || value.trim() === '') throw new GanttError('id is required')
+  const id = value.trim()
+  const nowIso = now.toISOString()
+  return store.transaction(() => {
+    const suggestion = suggestionRow(store, id)
+    if (suggestion === null) throw new GanttError(`knowledge suggestion ${id} was not found`, 404)
+    if (suggestion.expiresAt <= nowIso) {
+      store.db.prepare('DELETE FROM knowledge_suggestions WHERE id = ?').run(id)
+      throw new GanttError(`knowledge suggestion ${id} expired`, 409)
+    }
+    const tagsJson = JSON.stringify(suggestion.tags)
+    store.db
+      .prepare('INSERT INTO knowledge_entries (id, kind, title, content, task_id, tags, session_id, turn, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(
+        suggestion.id, suggestion.kind, suggestion.title, suggestion.content, suggestion.taskId,
+        tagsJson, suggestion.sessionId, suggestion.turn, nowIso, nowIso,
+      )
+    store.db.prepare('DELETE FROM knowledge_suggestions WHERE id = ?').run(id)
+    return /** @type {KnowledgeEntry} */ (knowledgeRow(store, id))
+  })
+}
+
+/**
+ * Discard one pending suggestion without writing it to `knowledge_entries`.
+ * @param {GanttStore} store
+ * @param {unknown} value
+ * @returns {KnowledgeSuggestion}
+ */
+export function discardKnowledgeSuggestion(store, value) {
+  if (typeof value !== 'string' || value.trim() === '') throw new GanttError('id is required')
+  const id = value.trim()
+  return store.transaction(() => {
+    const suggestion = suggestionRow(store, id)
+    if (suggestion === null) throw new GanttError(`knowledge suggestion ${id} was not found`, 404)
+    store.db.prepare('DELETE FROM knowledge_suggestions WHERE id = ?').run(id)
+    return suggestion
+  })
 }
 
 /**
