@@ -14,9 +14,11 @@ const tree = loadLandingTree()
 // case gate skip: only the synthetic rule tests
 // (tests/store/landing-classify.spec.js) run everywhere.
 describe.skipIf(tree === null)('landing replay over the exported tree fixture', () => {
+  // The callback still runs when the suite is skipped; return before touching
+  // the private fixture so a checkout without it collects cleanly.
+  if (tree === null) return
   const baseline = loadLandingBaseline()
-  /** @type {NonNullable<typeof tree>} */
-  const fixture = /** @type {NonNullable<typeof tree>} */ (tree)
+  const fixture = tree
   const { metrics } = replayLeaveOneOut(fixture.rows)
   const cases = JSON.parse(readFileSync(path.join(ROOT, 'tests/fixtures/landing-cases.json'), 'utf8')).cases
   const caseResults = runLandingCases(fixture.rows, cases)
