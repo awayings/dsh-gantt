@@ -25,12 +25,25 @@ export const CSS_PANEL = `
   .gantt-panel button:focus-visible { outline: 2px solid color-mix(in srgb, var(--gantt-accent) 65%, transparent); outline-offset: 1px; }
   .gantt-panel-head {
     display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 10px;
+    flex-direction: column;
     border-bottom: 1px solid var(--gantt-line);
     background: var(--gantt-surface);
   }
+  .gantt-panel-head-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 10px;
+  }
+  .gantt-panel-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 0 10px 8px;
+  }
+  .gantt-panel-tools .gantt-panel-btn { height: 22px; padding: 0 7px; font-size: 10.5px; }
   .gantt-panel-focus { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
   .gantt-panel-focus-label { flex: 0 0 auto; font-size: 10px; letter-spacing: 0.03em; text-transform: uppercase; color: var(--gantt-muted); }
   .gantt-panel-chip {
@@ -67,14 +80,34 @@ export const CSS_PANEL = `
   .gantt-panel-open { height: 22px; padding: 0 7px; }
   .gantt-panel-clear { height: 22px; padding: 0 7px; margin-left: auto; }
   .gantt-panel-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding: 6px 0 10px; }
+  .gantt-panel-item {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .gantt-panel-toggle {
+    flex: 0 0 auto;
+    width: 14px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--gantt-muted);
+    font-size: 11px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .gantt-panel-toggle:hover { color: var(--gantt-text); }
+  .gantt-panel-toggle-empty { visibility: hidden; pointer-events: none; }
   .gantt-panel-row {
+    flex: 1 1 auto;
     display: flex;
     align-items: center;
     gap: 6px;
-    width: 100%;
     min-width: 0;
     height: 30px;
-    padding: 0 10px;
+    padding: 0 10px 0 0;
     border: 0;
     background: transparent;
     color: var(--gantt-text);

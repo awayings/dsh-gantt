@@ -35,7 +35,7 @@
 
 ### 会话助手协议
 
-原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` / `gantt_capture` 之一收尾，保证轨迹与实际工作不脱节。
+原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` / `gantt_capture` 之一收尾，保证轨迹与实际工作不脱节。任务树头部带**展开全部 / 展开1层 / 展开2层 / 展开到聚焦任务**四个视图按钮，有子任务的节点各有折叠开关；折叠不写库、不改变聚焦，重新挂载面板后回到全展开。
 
 ### 健康检查
 

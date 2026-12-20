@@ -5,12 +5,38 @@ import { h } from '../dom.js'
 import { requestJson, useGanttData, useLocale } from '../hooks.js'
 import { sessionDisplay } from '../../shared/session.js'
 import { CSS_PANEL } from '../styles/panel.js'
-import { flattenTree, rowNumber } from '../view.js'
+import { collapseForLevel, flattenTree, rowNumber, visibleRows } from '../view.js'
 import { workServices } from '../work-nav.js'
 import { canOpenTaskDetail, openTaskDetail } from '../task-detail.js'
 
 function failureMessage(failure) {
   return failure instanceof Error ? failure.message : String(failure)
+}
+
+/** Collapse every branch except the ancestors of focusId, keeping it visible. */
+function collapseForFocus(nodes, focusId) {
+  const open = new Set()
+  const find = (list, trail) => {
+    for (const node of list) {
+      if (node.id === focusId) {
+        for (const id of trail) open.add(id)
+        continue
+      }
+      trail.push(node.id)
+      find(node.children, trail)
+      trail.pop()
+    }
+  }
+  find(nodes, [])
+  const collapsed = new Set()
+  const walk = (list) => {
+    for (const node of list) {
+      if (node.children.length > 0 && !open.has(node.id)) collapsed.add(node.id)
+      walk(node.children)
+    }
+  }
+  walk(nodes)
+  return collapsed
 }
 
 function shortTime(iso, locale) {
@@ -37,6 +63,7 @@ export function GanttPanel({ ctx, scope, visible = true }) {
   const [focusId, setFocusId] = useState(null)
   const [focusError, setFocusError] = useState(null)
   const [saving, setSaving] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => new Set())
   const [trajectory, setTrajectory] = useState({ taskId: null, events: [], error: null })
   const [trajectoryRevision, setTrajectoryRevision] = useState(0)
   const sessionId = scope?.sessionId ?? ''
@@ -91,19 +118,9 @@ export function GanttPanel({ ctx, scope, visible = true }) {
     }
   }, [focusId, visible, trajectoryRevision])
 
-  const rows = useMemo(() => {
-    const tasks = data?.tasks ?? []
-    const depths = new Map()
-    const walk = (list, depth) => {
-      for (const node of list) {
-        depths.set(node.id, depth)
-        walk(node.children, depth + 1)
-      }
-    }
-    walk(tasks, 0)
-    return flattenTree(tasks).map(task => ({ task, depth: depths.get(task.id) }))
-  }, [data])
-  const byId = useMemo(() => new Map(rows.map(({ task }) => [task.id, task])), [rows])
+  const tasks = useMemo(() => data?.tasks ?? [], [data])
+  const rows = useMemo(() => visibleRows(tasks, collapsed), [tasks, collapsed])
+  const byId = useMemo(() => new Map(flattenTree(tasks).map(task => [task.id, task])), [tasks])
   const focusTask = focusId === null ? null : byId.get(focusId) ?? null
 
   const writeFocus = useCallback(async (taskId) => {
@@ -123,6 +140,15 @@ export function GanttPanel({ ctx, scope, visible = true }) {
     }
   }, [sessionId])
 
+  const toggleCollapse = useCallback((id) => {
+    setCollapsed((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
+
   const openDetail = useCallback((taskId) => {
     openTaskDetail(ctx, taskId)
   }, [ctx])
@@ -133,40 +159,70 @@ export function GanttPanel({ ctx, scope, visible = true }) {
   )
 
   const header = h('header', { className: 'gantt-panel-head' },
-    h('div', { className: 'gantt-panel-focus' },
-      focusTask
-        ? h(React.Fragment, null,
-          h('span', { className: 'gantt-panel-focus-label' }, t('panel.focus')),
-          h('span', { className: 'gantt-panel-chip' },
-            h('span', { className: 'gantt-panel-chip-ref' }, rowNumber(focusTask)),
-            h('span', { className: 'gantt-panel-chip-title', title: focusTask.title }, focusTask.title),
-          ),
-          detailAvailable
-            ? h('button', {
-              className: 'gantt-panel-btn gantt-panel-open',
+    h('div', { className: 'gantt-panel-head-main' },
+      h('div', { className: 'gantt-panel-focus' },
+        focusTask
+          ? h(React.Fragment, null,
+            h('span', { className: 'gantt-panel-focus-label' }, t('panel.focus')),
+            h('span', { className: 'gantt-panel-chip' },
+              h('span', { className: 'gantt-panel-chip-ref' }, rowNumber(focusTask)),
+              h('span', { className: 'gantt-panel-chip-title', title: focusTask.title }, focusTask.title),
+            ),
+            detailAvailable
+              ? h('button', {
+                className: 'gantt-panel-btn gantt-panel-open',
+                type: 'button',
+                title: t('panel.openDetailHint'),
+                'aria-label': t('panel.openDetail'),
+                onClick: () => openDetail(focusTask.id),
+              }, t('panel.openDetail'))
+              : null,
+            h('button', {
+              className: 'gantt-panel-btn gantt-panel-clear',
               type: 'button',
-              title: t('panel.openDetailHint'),
-              'aria-label': t('panel.openDetail'),
-              onClick: () => openDetail(focusTask.id),
-            }, t('panel.openDetail'))
-            : null,
-          h('button', {
-            className: 'gantt-panel-btn gantt-panel-clear',
-            type: 'button',
-            disabled: saving,
-            onClick: () => writeFocus(null),
-          }, t('panel.clearFocus')),
-        )
-        : h('span', { className: 'gantt-panel-focus-none' }, t('panel.focusNone')),
+              disabled: saving,
+              onClick: () => writeFocus(null),
+            }, t('panel.clearFocus')),
+          )
+          : h('span', { className: 'gantt-panel-focus-none' }, t('panel.focusNone')),
+      ),
+      h('button', {
+        className: 'gantt-panel-btn gantt-panel-btn-icon',
+        type: 'button',
+        title: t('panel.refresh'),
+        'aria-label': t('panel.refresh'),
+        disabled: status === 'refreshing',
+        onClick: refreshAll,
+      }, status === 'refreshing' ? '…' : '⟳'),
     ),
-    h('button', {
-      className: 'gantt-panel-btn gantt-panel-btn-icon',
-      type: 'button',
-      title: t('panel.refresh'),
-      'aria-label': t('panel.refresh'),
-      disabled: status === 'refreshing',
-      onClick: refreshAll,
-    }, status === 'refreshing' ? '…' : '⟳'),
+    h('div', { className: 'gantt-panel-tools', role: 'group', 'aria-label': t('panel.treeControls') },
+      h('button', {
+        className: 'gantt-panel-btn',
+        type: 'button',
+        'data-action': 'expand-all',
+        onClick: () => setCollapsed(new Set()),
+      }, t('panel.expandAll')),
+      h('button', {
+        className: 'gantt-panel-btn',
+        type: 'button',
+        'data-action': 'expand-one',
+        onClick: () => setCollapsed(collapseForLevel(tasks, 2)),
+      }, t('panel.expandOne')),
+      h('button', {
+        className: 'gantt-panel-btn',
+        type: 'button',
+        'data-action': 'expand-two',
+        onClick: () => setCollapsed(collapseForLevel(tasks, 3)),
+      }, t('panel.expandTwo')),
+      h('button', {
+        className: 'gantt-panel-btn',
+        type: 'button',
+        'data-action': 'expand-focus',
+        disabled: focusTask === null,
+        title: focusTask === null ? t('panel.focusNone') : undefined,
+        onClick: () => setCollapsed(collapseForFocus(tasks, focusId)),
+      }, t('panel.expandToFocus')),
+    ),
   )
 
   const trajectoryVisible = focusId !== null
@@ -251,30 +307,48 @@ export function GanttPanel({ ctx, scope, visible = true }) {
         ? h('div', { className: 'gantt-panel-center' },
           h('p', { className: 'gantt-panel-message' }, t('panel.empty')),
         )
-        : rows.map(({ task, depth }) => h('button', {
-          key: task.id,
-          type: 'button',
-          className: 'gantt-panel-row',
-          'data-task-id': task.id,
-          'data-focused': task.id === focusId ? 'true' : undefined,
-          'data-kind': task.kind,
-          style: { paddingLeft: `${10 + depth * 14}px` },
-          disabled: saving,
-          title: `${rowNumber(task)} ${task.title}`,
-          onClick: () => {
-            if (detailAvailable && task.id === focusId) openDetail(task.id)
-            else writeFocus(task.id)
+        : rows.map(({ task, depth }) => {
+          const hasChildren = task.children.length > 0
+          const folded = collapsed.has(task.id)
+          return h('div', {
+            key: task.id,
+            className: 'gantt-panel-item',
+            'data-task-id': task.id,
+            style: { paddingLeft: `${4 + depth * 14}px` },
           },
-        },
-        h('span', {
-          className: 'gantt-panel-dot',
-          style: { '--st': STATUS_COLOR[task.status] || STATUS_COLOR.todo },
-          title: t(`status.${task.status}`),
+          hasChildren
+            ? h('button', {
+              className: 'gantt-panel-toggle',
+              type: 'button',
+              'aria-label': folded ? t('tree.expand') : t('tree.collapse'),
+              'aria-expanded': folded ? 'false' : 'true',
+              onClick: () => toggleCollapse(task.id),
+            }, folded ? '▸' : '▾')
+            : h('span', { className: 'gantt-panel-toggle gantt-panel-toggle-empty', 'aria-hidden': 'true' }),
+          h('button', {
+            type: 'button',
+            className: 'gantt-panel-row',
+            'data-task-id': task.id,
+            'data-focused': task.id === focusId ? 'true' : undefined,
+            'data-kind': task.kind,
+            disabled: saving,
+            title: `${rowNumber(task)} ${task.title}`,
+            onClick: () => {
+              if (detailAvailable && task.id === focusId) openDetail(task.id)
+              else writeFocus(task.id)
+            },
+          },
+          h('span', {
+            className: 'gantt-panel-dot',
+            style: { '--st': STATUS_COLOR[task.status] || STATUS_COLOR.todo },
+            title: t(`status.${task.status}`),
+          }),
+          h('span', { className: 'gantt-panel-ref' }, rowNumber(task)),
+          h('span', { className: 'gantt-panel-title' }, task.title),
+          h('span', { className: 'gantt-panel-kind' }, t(`panel.kind.${task.kind || 'task'}`)),
+          ),
+          )
         }),
-        h('span', { className: 'gantt-panel-ref' }, rowNumber(task)),
-        h('span', { className: 'gantt-panel-title' }, task.title),
-        h('span', { className: 'gantt-panel-kind' }, t(`panel.kind.${task.kind || 'task'}`)),
-        )),
     ),
   ))
 }

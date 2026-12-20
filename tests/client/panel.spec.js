@@ -223,7 +223,7 @@ describe('panel rendering', () => {
     expect(q(track, '.gantt-panel-dot').getAttribute('style')).toContain('--st')
 
     const nested = panelRow(view, 'n21')
-    expect(nested.getAttribute('style')).toContain('padding-left: 38px')
+    expect(nested.parentElement.getAttribute('style')).toContain('padding-left: 32px')
     expect(text(nested, '.gantt-panel-ref')).toBe('1.8.4')
 
     expect(text(view.container, '.gantt-panel-chip-ref')).toBe('1.1')
@@ -732,5 +732,86 @@ describe('focused task trajectory', () => {
     click(buttonByText(view.container, 'Clear focus'))
     await flush()
     expect(q(view.container, '.gantt-panel-trajectory')).toBeNull()
+  })
+})
+
+describe('panel tree folding', () => {
+  function toggleButton(view, id) {
+    return q(view.container, `.gantt-panel-item[data-task-id="${id}"] button.gantt-panel-toggle`)
+  }
+
+  it('renders the bulk expand controls and disables focus expansion without a focus', async () => {
+    const { view } = await renderPanel()
+    const focusButton = q(view.container, 'button[data-action="expand-focus"]')
+
+    expect(q(view.container, 'button[data-action="expand-all"]')).not.toBeNull()
+    expect(q(view.container, 'button[data-action="expand-one"]')).not.toBeNull()
+    expect(q(view.container, 'button[data-action="expand-two"]')).not.toBeNull()
+    expect(focusButton).not.toBeNull()
+    expect(focusButton.disabled).toBe(true)
+    expect(focusButton.getAttribute('title')).toBe('No focused task')
+  })
+
+  it('localizes the expand controls', async () => {
+    const { view } = await renderPanel({}, { locale: 'zh' })
+
+    expect(text(view.container, 'button[data-action="expand-all"]')).toBe('展开全部')
+    expect(text(view.container, 'button[data-action="expand-one"]')).toBe('展开1层')
+    expect(text(view.container, 'button[data-action="expand-two"]')).toBe('展开2层')
+    expect(text(view.container, 'button[data-action="expand-focus"]')).toBe('展开到聚焦任务')
+  })
+
+  it('folds and unfolds the tree with the bulk expand buttons', async () => {
+    const { view } = await renderPanel()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(5)
+
+    click(q(view.container, 'button[data-action="expand-one"]'))
+    await flush()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(4)
+    expect(panelRow(view, 'n21')).toBeNull()
+    expect(toggleButton(view, 't1').getAttribute('aria-expanded')).toBe('true')
+    expect(toggleButton(view, 'n2').getAttribute('aria-expanded')).toBe('false')
+
+    click(q(view.container, 'button[data-action="expand-two"]'))
+    await flush()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(5)
+
+    click(q(view.container, 'button[data-action="expand-one"]'))
+    await flush()
+    click(q(view.container, 'button[data-action="expand-all"]'))
+    await flush()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(5)
+  })
+
+  it('folds one branch from its own toggle without changing the focus', async () => {
+    const { view, calls } = await renderPanel()
+    expect(toggleButton(view, 't2')).toBeNull()
+    expect(toggleButton(view, 't1').getAttribute('aria-expanded')).toBe('true')
+
+    click(toggleButton(view, 't1'))
+    await flush()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(2)
+    expect(panelRow(view, 'n1')).toBeNull()
+    expect(toggleButton(view, 't1').getAttribute('aria-expanded')).toBe('false')
+    expect(focusPostCalls(calls)).toHaveLength(0)
+
+    click(toggleButton(view, 't1'))
+    await flush()
+    expect(qa(view.container, '.gantt-panel-row')).toHaveLength(5)
+  })
+
+  it('expands only the path to the focused task', async () => {
+    const { view } = await renderPanel({
+      [FOCUS]: () => jsonResponse({ ok: true, taskId: 'n1' }),
+    })
+    const focusButton = q(view.container, 'button[data-action="expand-focus"]')
+    expect(focusButton.disabled).toBe(false)
+
+    click(focusButton)
+    await flush()
+    expect(panelRow(view, 'n1')).not.toBeNull()
+    expect(panelRow(view, 'n21')).toBeNull()
+    expect(toggleButton(view, 't1').getAttribute('aria-expanded')).toBe('true')
+    expect(toggleButton(view, 'n2').getAttribute('aria-expanded')).toBe('false')
   })
 })
