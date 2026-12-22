@@ -196,6 +196,23 @@ export function saveKnowledge(store, input, origin) {
 }
 
 /**
+ * Delete one confirmed knowledge entry by id. Deleting the entry removes the
+ * row; it does not touch the task it was linked to. Pending suggestions are a
+ * separate queue and are not affected.
+ * @param {GanttStore} store
+ * @param {unknown} value
+ * @returns {KnowledgeEntry}
+ */
+export function deleteKnowledge(store, value) {
+  const id = typeof value === 'string' ? value.trim() : ''
+  if (id === '') throw new GanttError('id is required')
+  const entry = knowledgeRow(store, id)
+  if (entry === null) throw new GanttError(`knowledge ${id} was not found`, 404)
+  store.db.prepare('DELETE FROM knowledge_entries WHERE id = ?').run(id)
+  return entry
+}
+
+/**
  * Queue one knowledge suggestion for user confirmation. Ordinary sessions
  * cannot write `knowledge_entries` directly, so this is their write surface.
  * Expired rows and the oldest rows beyond the cap are pruned on every add; a

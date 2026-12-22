@@ -105,10 +105,10 @@ symbols, never bundle line numbers.
    harness's existing `/api` cookie authentication; the plugin never binds a
    port or reads a credential. Treating the cookie as a credential is
    documented in `docs/api.md`.
-8. **Assistant tools (host).** `src/host/tools.js` registers the eight assistant
+8. **Assistant tools (host).** `src/host/tools.js` registers the nine assistant
    tools on the host **tools service** through `ctx.get('tools')`: `gantt_context`,
    `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_track`,
-   `gantt_create_task`, `gantt_capture`, and `gantt_suggest_landing`. The service is optional — when
+   `gantt_create_task`, `gantt_capture`, `gantt_suggest_landing`, and `gantt_delete_task`. The service is optional — when
    it is absent (unit harnesses, headless profiles) registration is a no-op and
    the rest of the plugin keeps working. The plugin never calls an LLM itself;
    the model is the normal DSH conversation, and the tools are how it reads and
@@ -122,8 +122,9 @@ symbols, never bundle line numbers.
    deleted. Every tool write also appends to `task_events` with the session id
    and turn index, so task history is traceable without a separate logging call;
    the optional `summary` argument becomes the event detail.
-   The same host entry registers the knowledge trio (`gantt_knowledge_save`,
-   `gantt_knowledge_suggest`, `gantt_knowledge_query`) and the delegation pair
+   The same host entry registers the knowledge quartet (`gantt_knowledge_save`,
+   `gantt_knowledge_suggest`, `gantt_knowledge_query`, `gantt_knowledge_delete`),
+   the plan tool (`gantt_plan`), and the delegation pair
    (`gantt_agents`, `gantt_delegate`) on that global tools service. The tools
    are globally visible; the save tool rejects ordinary conversations and only
    the `gantt-long-run` preset writes knowledge directly, while ordinary
@@ -397,7 +398,10 @@ symbols, never bundle line numbers.
 9. **Assistant tools write, and the store is the guard.** The conversation
    model can create children (`gantt_decompose`), append a sibling
    (`gantt_create_task`), record a round association without a tree write
-   (`gantt_track`), and change a task (`gantt_update_task`) directly. The guard is not an approval prompt but the
+   (`gantt_track`), change a task including dates and full metadata
+   (`gantt_update_task`), delete a task subtree (`gantt_delete_task`), read
+   plan/health views (`gantt_context` views), and change plan blocks or import
+   the tracker (`gantt_plan`) directly. The guard is not an approval prompt but the
    store: status vocabulary, date ranges, hierarchy rules, and one
    transaction per write all still apply, and tools return the resulting message
    to the model. Each write also appends a `task_events` row with the session id
@@ -480,9 +484,11 @@ symbols, never bundle line numbers.
   Tool registration is global, but the context is per conversation via the
   `focus` row, so a conversation without focus gets the whole-tree fallback.
 - **Assistant tool writes are not separately approved.** They are normal store
-  calls over SQLite (no shell or filesystem access), and the store's validation
-  and transactions are the guard. A model with tool access can modify tasks;
-  treat the model's tool permissions as the real control surface.
+  calls over SQLite; `gantt_plan { action: "import" }` also reads the tracker
+  markdown directory, as the HTTP import route does, but there is no shell
+  access. The store's validation and transactions are the guard. A model with
+  tool access can modify or delete tasks; treat the model's tool permissions as
+  the real control surface.
 - **No trajectory backfill.** `task_events` starts empty when the feature is
   installed; tasks created or changed before that have no recorded session/turn
   provenance. Events are append-only and are deleted with their task.

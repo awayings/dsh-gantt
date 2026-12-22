@@ -14,7 +14,7 @@ the conversation id and turn (`src/host/telemetry.js`):
 
 | Event | Trigger | Useful fields in `meta` |
 | --- | --- | --- |
-| `context` | `gantt_context` (focus, overview, drill-down, `for`, cached re-read, error) | `mode`, `cached`, `childCount`, `chars` |
+| `context` | `gantt_context` (focus, overview, drill-down, `for`, cached re-read, error, and view reads) | `mode` (the view name for view reads), `cached`, `childCount`, `chars` |
 | `classify` | no-focus landing decisions from `gantt_track` / `gantt_create_task` / `gantt_capture`, plus `gantt_suggest_landing` and `gantt_context { for }` | `purpose` (`write` \| `suggest` \| `context_for`), `decision`, `decisive`, `candidates`, `scores`, `createdTaskId` |
 | `resolve` | an explicit/focused write that may be the round-two answer to a refused landing | `purpose`, `attachId`, `targetId` |
 | `correction` | `gantt_update_task` with `moveTo` | `taskId`, `fromParentId`, `toParentId` |
@@ -63,8 +63,10 @@ window are excluded by the query (default 30 days, 1–365 days via `?days=`).
 
 ## Context loading metrics
 
-- **Context calls** (`calls`): all `gantt_context` calls (including failed reads
-  and the unchanged shortcut).
+- **Context calls** (`calls`): all `gantt_context` calls (including failed reads,
+  view reads, and the unchanged shortcut). View reads (`brief`, `day`, `export`,
+  `health`, `timeline`) count in `calls` but not in the focus/overview/
+  drill-down/suggestion buckets.
 - **Focus / overview / drill-down / suggestion** (`focus`, `overview`,
   `drilldown`, `suggest`): focused context load, first-level overview without a
   focus, `gantt_context { id }` one-level walk, and `gantt_context { for }`
@@ -198,7 +200,8 @@ deterministic `backfill:<hash>` ids plus `INSERT OR IGNORE` leave live rows and
 already-snapshotted days untouched, and reconstructed `tree` / `meta` payloads
 carry `backfilled: true`. Usage rows come from pairing every `gantt_*` call and
 result in `<DSH_HOME>/sessions/*/*/session.vN.jsonl.zstd` and mapping
-`gantt_context` reads (overview / focus / drilldown / suggest / cached / error)
+`gantt_context` reads (overview / focus / drilldown / suggest / cached / error /
+view names)
 and `gantt_update_task` `moveTo` corrections with the live metric semantics.
 Snapshots for each missing task day are rebuilt from the tracker's committed
 `TREE.md` versions on or before that day (limited to refs already imported into

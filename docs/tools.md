@@ -1,6 +1,6 @@
 # Assistant tools
 
-The host registers **thirteen** model-facing tools on the DSH **tools service**
+The host registers **sixteen** model-facing tools on the DSH **tools service**
 for every conversation. The tools are global in the same sense as the task
 tree: one shared SQLite store, with the conversation's focus read per
 conversation. The plugin never calls an LLM itself; the normal DSH model
@@ -20,8 +20,8 @@ registration only; whether a schema is eager is profile configuration.
 
 ## Inventory
 
-Registration order is the order below: the eight task-tree tools, then the
-knowledge trio, then the delegation pair.
+Registration order is the order below: the nine task-tree tools, then the
+knowledge quartet, then the plan tool, then the delegation pair.
 
 | # | Tool | Group | Mode |
 | --- | --- | --- | --- |
@@ -33,13 +33,16 @@ knowledge trio, then the delegation pair.
 | 6 | `gantt_create_task` | task tree | write |
 | 7 | `gantt_capture` | task tree | write |
 | 8 | `gantt_suggest_landing` | task tree | read |
-| 9 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
-| 10 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
-| 11 | `gantt_knowledge_query` | knowledge | read |
-| 12 | `gantt_agents` | delegation | read |
-| 13 | `gantt_delegate` | delegation | write (launch) |
+| 9 | `gantt_delete_task` | task tree | write (destructive) |
+| 10 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
+| 11 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
+| 12 | `gantt_knowledge_query` | knowledge | read |
+| 13 | `gantt_knowledge_delete` | knowledge | write (destructive) |
+| 14 | `gantt_plan` | plan | write |
+| 15 | `gantt_agents` | delegation | read |
+| 16 | `gantt_delegate` | delegation | write (launch) |
 
-Four nearby surfaces are **not** part of these thirteen:
+Four nearby surfaces are **not** part of these sixteen:
 
 - `gantt_execute` is the DSH subagent plugin's alias configured inside the
   `gantt-long-run` preset (`toolName: gantt_execute`); the Gantt plugin does not
@@ -78,8 +81,9 @@ Four nearby surfaces are **not** part of these thirteen:
   session/turn on the entry instead of in `task_events`. The focus prompt and
   `gantt_context` both show recent trajectory events.
 - **No approval prompt.** These tools perform ordinary SQLite store calls, not
-  shell or filesystem work, so they do not require tool approval. The store is
-  the guard.
+  shell work, so they do not require tool approval. `gantt_plan` with
+  `action: "import"` additionally reads the tracker markdown directory, as the
+  HTTP import route does; the store is still the guard for the resulting writes.
 - **Optional service.** If the host has no tools service, registration is a
   no-op and the rest of the plugin keeps working.
 
@@ -94,6 +98,11 @@ Read the task context for the calling conversation.
 | `full` | no | Force a full re-read; without it an unchanged default context returns a one-line "unchanged" result |
 | `id` | no | Parent to drill into: internal id, `ref`, or dotted number; returns the next level below that parent |
 | `for` | no | One-line title of new work; in a no-focus conversation appends the same landing advice as `gantt_suggest_landing` |
+| `view` | no | Read another read-only view: `brief`, `day`, `export`, `health`, or `timeline` |
+| `date` | no | `YYYY-MM-DD` for `brief`, `day`, and `export`; defaults to today |
+| `days` | no | 1–365 for `health` (default 30) and `timeline` (default 90) |
+| `root` | no | Root task for `export` (internal id, `ref`, or dotted number) |
+| `limit` | no | Character limit for `export`, 1000–60000 (default 12000) |
 
 Returns `{ ok: true, markdown: string }`. With a focus, the result contains the
 chain from the track root to the focused task, the focus detail (description,
@@ -104,6 +113,19 @@ The focus state itself is not probed by this tool: the system prompt carries
 `甘特图聚焦上下文` exactly when the conversation has a focus. A drill-down and a
 `for` read always render fresh; the unchanged shortcut only covers the default
 context.
+
+With `view`, the same tool reads the other views the HTTP routes expose:
+
+| View | Reads |
+| --- | --- |
+| `brief` | The daily 该动 brief for `date`: windows, picks, track roles, and notes |
+| `day` | The day plan bundle for `date`: day metadata, plan blocks, task window, integrity warnings, and brief windows |
+| `export` | The stable markdown context export (unified tree plus one day plan), optionally rooted and limited |
+| `health` | The plugin usage health report: tree quality, landing classification, context loading, tools, alerts, and sessions |
+| `timeline` | The metric timeline: recent-day metric table, latest values, and version/commit/task-completion markers |
+
+These views are read-only and record a `context` usage event with the view name
+as the result; the focus/overview caching shortcut does not apply to them.
 
 ### `gantt_search`
 
@@ -153,8 +175,11 @@ Create a committed task.
 | `doneWhen` | no | Verifiable completion standard |
 | `description` | no | Optional note |
 | `status` | no | Default `todo`; one of the status vocabulary values |
+| `progress` | no | 0–100; defaults from the status when omitted |
 | `blockedReason` | no | Required when `status` is `blocked`, at most 500 characters |
 | `startDate`, `endDate` | no | `YYYY-MM-DD`; the tool defaults them when omitted |
+| `tags`, `links` | no | Full metadata arrays, at most 20 entries each; `links` items are `{ type, ref, label? }` with `type` in `memory`, `file`, `url`, `task`, `note` |
+| `lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Full metadata strings |
 
 Returns `{ ok: true, message: string }` with the created task's label. With no
 `parent`, no `id`, and no focus, the landing classifier scores the whole tree:
@@ -175,12 +200,14 @@ Capture one unshaped idea as a new child of a container.
 | `inspiration` | yes | The words that sparked the idea, kept verbatim |
 | `description` | no | Optional note |
 | `category` | no | Optional category |
+| `lane`, `dep`, `landing`, `estimate` | no | Optional metadata strings |
+| `links`, `tags` | no | Optional metadata arrays, at most 20 entries each |
 
 Returns `{ ok: true, message: string }` with the new child's label. It writes
 no `doneWhen` and uses placeholder dates; the `inspiration` field marks the row
 as unshaped until a later `gantt_update_task` fills its completion standard.
-Changing its dates requires the HTTP route. `create_task` is for already-shaped
-work; `capture` is "record first, shape later". The call records a `create`
+Its dates stay placeholders until a later `gantt_update_task` sets them.
+`create_task` is for already-shaped work; `capture` is "record first, shape later". The call records a `create`
 event on the child and a `track` event on the container.
 
 ### `gantt_decompose`
@@ -196,7 +223,10 @@ Create children under one task in one atomic transaction.
 | `children[].title` | yes | 1–200 characters |
 | `children[].doneWhen` | yes | Verifiable completion standard |
 | `children[].description` | no | Markdown or plain text, up to 4000 characters, trimmed |
-| `children[].estimate`, `category`, `landing`, `inspiration` | no | Optional metadata strings |
+| `children[].progress` | no | 0–100; defaults from the status when omitted |
+| `children[].startDate`, `children[].endDate` | no | `YYYY-MM-DD`; default from `planDate` or the parent |
+| `children[].tags`, `children[].links` | no | Optional metadata arrays, at most 20 entries each |
+| `children[].lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Optional metadata strings |
 | `children[].status` | no | Default `todo`; one of the status vocabulary values |
 | `children[].blockedReason` | no | Required when that child's status is `blocked` |
 
@@ -218,6 +248,9 @@ Update one task's fields and status.
 | `title` | no | New title |
 | `description` | no | Up to 4000 characters; an empty string clears it |
 | `doneWhen` | no | New completion standard |
+| `startDate`, `endDate` | no | `YYYY-MM-DD`; the resulting pair must not be inverted |
+| `tags`, `links` | no | Full metadata arrays; an empty array clears the field |
+| `lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Full metadata strings; an empty string clears the field |
 | `moveTo` | no | New parent container; the task becomes its last child and takes a new permanent slot under it |
 | `summary` | no | Event detail: completion evidence or update note |
 
@@ -226,9 +259,21 @@ At least one field other than `id`/`summary` is required. Returns
 progress. A transition into `done` records `complete`; other changes record
 `update`. Marking `blocked` needs `blockedReason` in the same call.
 
-The tool does **not** expose `startDate`, `endDate`, tags, links, or the other
-full-metadata fields; use the HTTP task update route for those. `moveTo` is the
-landing-correction path.
+`moveTo` is the landing-correction path.
+
+### `gantt_delete_task`
+
+Delete one task and all of its descendants.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Task: internal id, `ref`, or dotted number |
+
+Returns `{ ok: true, message: string }` with the deleted task's label, title,
+and the number of removed tasks. The deletion is permanent; linked knowledge
+entries are unlinked rather than deleted, and a surviving parent records a
+`track` event with the session/turn. Use it only when the user explicitly asks
+to remove the task.
 
 ### `gantt_track`
 
@@ -245,10 +290,10 @@ changing the tree.
 
 ## Knowledge tools
 
-The knowledge trio shares the same host tools service as the task tree and
+The knowledge quartet shares the same host tools service as the task tree and
 uses the same SQLite database. Confirmed entries live in `knowledge_entries`;
 deleting a linked task clears the link rather than deleting the lesson.
-Ordinary conversations never write that table directly: `gantt_knowledge_save`
+Ordinary conversations never create or replace entries directly: `gantt_knowledge_save`
 returns a `400` there, and they submit through `gantt_knowledge_suggest`
 instead. Suggestions wait in `knowledge_suggestions` until the user confirms
 or discards them on the Gantt page's **Pending knowledge** dialog or through
@@ -313,6 +358,42 @@ explicit read half of the knowledge loop; linked entries are also injected
 automatically into a focused conversation's prompt. Only confirmed entries are
 visible here.
 
+### `gantt_knowledge_delete`
+
+Delete one confirmed knowledge entry by id.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `id` | yes | Entry id returned by `gantt_knowledge_query` |
+
+Returns `{ ok: true, message: string }` naming the removed entry. The deletion
+is permanent and does not touch the linked task or pending suggestions. Unlike
+creation/replacement, deletion is available to ordinary conversations as well
+as the dispatch preset; query the entry first to confirm its id.
+
+## Plan tool
+
+The plan tool is the write half of the day-plan surface. The read half (daily
+brief, day plan, context export) is available through `gantt_context` views;
+`gantt_plan` only changes plan blocks and imports the tracker.
+
+### `gantt_plan`
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `action` | yes | `status` sets one plan block's status/notes; `import` imports the tracker markdown |
+| `id` | for `status` | Plan block id, taken from a `gantt_context { view: "day" }` block line |
+| `status` | for `status` | `todo`, `in_progress`, `done`, or `skipped` |
+| `notes` | no | Block notes, at most 500 characters |
+| `dir` | no | Absolute tracker directory for `import`; defaults to `DSH_GANTT_TRACKER_DIR` or the documented tracker directory |
+| `year` | no | Plan year for `import`, 1970–9999 |
+
+Returns `{ ok: true, message: string }`. `status` updates the block in place;
+`import` re-reads the tracker markdown, syncs the imported task snapshot, and
+rewrites the schedule blocks. The import can replace the imported plan, so use
+it only when the user asks to re-import the tracker; manual tasks are not
+removed by the tracker sync.
+
 ## Delegation tools
 
 The delegation pair lists the shared agent registry and launches a remote
@@ -360,7 +441,7 @@ the worker's report and does not poll.
 Closed here means the supported lifecycle has no dangling tool result: every
 write returns a label accepted by the next read or write, and every read that
 the protocol depends on has a concrete follow-up. It does not mean these
-thirteen tools mirror every HTTP or MCP operation — the boundary is listed
+sixteen tools mirror every HTTP or MCP operation — the boundary is listed
 below.
 
 ### New work with no focus
@@ -407,12 +488,13 @@ exactly one closing write:
   gantt_decompose     split into children
   gantt_create_task   add a sibling
   gantt_capture       park an idea
+  gantt_delete_task   remove a task the user asked to delete
   gantt_track         record the round without a tree write
 ```
 
-The focused task's ID comes from the injected context. `gantt_decompose` and
-`gantt_update_task` require an explicit id, so read the focused task's dotted
-id from the prompt (or call `gantt_context` if it is not visible). Omitting
+The focused task's ID comes from the injected context. `gantt_decompose`,
+`gantt_update_task`, and `gantt_delete_task` require an explicit id, so read
+the focused task's dotted id from the prompt (or call `gantt_context` if it is not visible). Omitting
 `id` on `gantt_create_task` appends a sibling of the focused task; omitting it
 on `gantt_capture` creates a child of the focused task; omitting it on
 `gantt_track` records against the focused task. `gantt_track` is only for a
@@ -428,6 +510,7 @@ the same round must not end with only prose.
 | Blocked | `gantt_update_task { id, status: "blocked", blockedReason, summary }` | `update`; the reason is required now and persists while blocked |
 | Waiting for verification/time | `gantt_update_task { id, status: "waiting", summary }` | `update` |
 | Wrong landing | `gantt_update_task { id, moveTo: "<new parent>", summary }` | `update` plus the move telemetry |
+| Delete the task | `gantt_delete_task { id }` | task subtree removed; parent records a `track` event |
 | No tree change | `gantt_track { summary }` | `track` |
 | Recall what finished | `gantt_search { completedSince, completedUntil }` | read-only; use the returned labels for follow-up |
 
@@ -445,11 +528,24 @@ gantt_knowledge_query ──▶ decision ──▶ gantt_knowledge_suggest { tas
 ```
 
 The query side can filter by keyword, linked task, kind, or tag; the save side
-can replace a whole entry by its returned id. A linked entry is also pulled
+can replace a whole entry by its returned id, and `gantt_knowledge_delete`
+removes one by id. A linked entry is also pulled
 into the focused prompt automatically when the focus task, one of its
 ancestors, or a shared tag matches, bounded by the prompt budget. Entries
-survive task deletion as unlinked rows. There is no knowledge-delete tool;
-correcting an entry means saving a replacement under its id.
+survive task deletion as unlinked rows. Correcting an entry can also mean
+saving a replacement under its id instead of deleting it.
+
+### Plan and reports
+
+```text
+gantt_context { view: "day" } ──▶ plan block id ──▶ gantt_plan { action: "status", id, status, notes? }
+gantt_context { view: "brief" | "export" | "health" | "timeline" }   read-only
+gantt_plan { action: "import", dir?, year? }                         tracker re-import
+```
+
+The read views are read-only. `gantt_plan` changes plan blocks or imports the
+tracker; neither is a task-tree write, so a focused task round still closes
+with one of the task-tree writes or `gantt_track`.
 
 ### Delegation and return path
 
@@ -479,27 +575,23 @@ blocked/cancelled because the landing was wrong becomes a new landing
 candidate, not a reason to re-delegate blindly.
 
 The local alternative is the `gantt-long-run` preset's `gantt_execute`, which
-starts a standard-mode subagent. It is outside the thirteen-tool registration
+starts a standard-mode subagent. It is outside the sixteen-tool registration
 and has its own completion return path; it is listed here so the two dispatch
 paths are not confused. See [long-run-persona.md](long-run-persona.md).
 
 ### What the tool surface does not cover
 
-The assistant tools close the task lifecycle and the two knowledge/delegation
-loops above. They are intentionally not a full mirror of the HTTP API or of
-the MCP worker surface:
+The assistant tools close the task lifecycle and the knowledge, plan, and
+delegation loops above. They are intentionally not a full mirror of the HTTP
+API or of the MCP worker surface:
 
 | Capability | Where it lives |
 | --- | --- |
 | Set or clear a conversation's focus | Right-rail Gantt tab, `POST /api/gantt/focus/set` |
-| Delete a task | `POST /api/gantt/task/delete` (MCP has no delete either) |
-| Change dates on an existing task | HTTP task update; `gantt_create_task` accepts initial dates |
-| Full metadata edit (tags, links, lane, dependency, estimate, category, inspiration) | HTTP task create/update; decompose/capture accept a subset at creation only |
 | Register/list agents, report a worker completion | HTTP agent routes and MCP tools; `gantt_agents` only lists |
-| Daily brief, day plan, plan status/import, context export, health/timeline | HTTP routes only |
+| Review pending knowledge suggestions (accept/discard) | Gantt page **Pending knowledge** dialog and the three `/api/gantt/knowledge/suggestions` routes; no assistant tool accepts or discards a suggestion |
 | Register a remote worker or expose the external worker surface | gantt MCP server (thirteen tools) |
-| Knowledge entries (create, query, replace, delete) | No HTTP/MCP route; the DSH knowledge tools create, query, and replace; no delete surface exists for confirmed entries. Pending suggestions are reviewed through the three `/api/gantt/knowledge/suggestions` routes |
-| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these thirteen |
+| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these sixteen |
 
 Those boundaries are why the HTTP API still exists alongside the assistant
 tools. If a flow needs one of those capabilities, the model should use the
@@ -515,7 +607,7 @@ two prompt pieces so a conversation can follow the same loops without probing:
   no-focus opening rule (one `gantt_suggest_landing` call, with focus state read
   off the injected block rather than probed) and the focused-round closing
   rule (one of `gantt_update_task`, `gantt_decompose`, `gantt_create_task`,
-  `gantt_capture`, or `gantt_track`; a text-only ending is not allowed),
+  `gantt_capture`, `gantt_delete_task`, or `gantt_track`; a text-only ending is not allowed),
   including the status mapping for done, partial, blocked, and waiting;
 - a **dynamic runtime context** named `gantt:focus` at order `530`, emitted only
   when the conversation has a focused task. It carries the focused task's

@@ -7,7 +7,7 @@
 import { flattenTree } from './tree.js'
 import { resolveTaskId, sessionOriginOf } from './tools.js'
 import { GanttError } from './errors.js'
-import { KNOWLEDGE_KINDS, queryKnowledge, saveKnowledge, suggestKnowledge } from './store/knowledge.js'
+import { KNOWLEDGE_KINDS, deleteKnowledge, queryKnowledge, saveKnowledge, suggestKnowledge } from './store/knowledge.js'
 import { agentPresetOf } from './telemetry.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
@@ -19,6 +19,7 @@ export const KNOWLEDGE_TOOL_NAMES = {
   save: 'gantt_knowledge_save',
   query: 'gantt_knowledge_query',
   suggest: 'gantt_knowledge_suggest',
+  delete: 'gantt_knowledge_delete',
 }
 
 /** The only preset whose dispatcher writes straight through the confirmation gate. */
@@ -194,6 +195,31 @@ export function knowledgeToolDefinitions(store) {
           limit: args.limit,
         })
         return { ok: true, markdown: renderEntries(store, entries) }
+      },
+    },
+    {
+      name: KNOWLEDGE_TOOL_NAMES.delete,
+      description: '按 id 删除一条已确认的知识条目（永久，无法恢复）。只删知识条目，不删关联任务；待确认建议不受影响。先用 gantt_knowledge_query 确认 id。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', description: '要删除的知识条目 id（来自 gantt_knowledge_query）。' },
+        },
+        required: ['id'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
+          required: ['ok', 'message'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message }],
+      },
+      async execute(args) {
+        const entry = deleteKnowledge(store, args.id)
+        return { ok: true, message: `已删除知识「${entry.title}」（${entry.kind}，${entry.id}）。` }
       },
     },
   ]

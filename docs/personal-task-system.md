@@ -545,7 +545,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-thirteen assistant tools to the host; a conversation model reads the focused task
+sixteen assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 
@@ -607,7 +607,9 @@ results, and captured ideas straight into the tree.
   `doneWhen`, progress, links, a completion report excerpt, and direct children.
   With no focus it falls back to the
   one-level whole-tree overview (child count plus in-progress/overdue tally),
-  and its `id` parameter drills one level below any parent task. `gantt_search`
+  and its `id` parameter drills one level below any parent task. Its `view`
+  parameter reads the daily brief, day plan, context export, health report, or
+  metric timeline. `gantt_search`
   finds tasks by keyword and/or a task-day completion window (deduplicated per
   task, with completion time, evidence, session/turn, and ancestor chain). The runtime
   `gantt:focus` snapshot renders the same chain and detail; the full context
@@ -615,9 +617,12 @@ results, and captured ideas straight into the tree.
   [work-context.md](work-context.md).
 - **Writes.** `gantt_decompose` creates children (`id`, `children` including an
   optional child `description`, optional `planDate`), `gantt_update_task`
-  changes `status`/`progress`/`title`/`description`/`doneWhen`, and
+  changes `status`/`progress`/`title`/`description`/`doneWhen`, dates, tags,
+  links, and the other task metadata, and
   `gantt_create_task` appends a new sibling at the end of the reference
-  (focused) task's sibling group. There is no
+  (focused) task's sibling group. `gantt_delete_task` removes a task subtree;
+  `gantt_plan` updates a plan block's status/notes or imports the tracker
+  markdown. There is no
   proposal card and no apply button: the model calls the tool in the
   conversation, the tool calls the store, and the normal validation (status
   vocabulary, dates, one transaction) applies. Tool writes are ordinary
@@ -627,7 +632,8 @@ results, and captured ideas straight into the tree.
   action, detail, timestamp): `gantt_update_task` records `update`/`complete`,
   `gantt_decompose` records `decompose` on the parent and `create` on each
   child, `gantt_create_task` records `create` on the new sibling plus a `track`
-  event on the reference, and `gantt_track` records `track` for a round with no
+  event on the reference, `gantt_delete_task` records a `track` event on the
+  surviving parent, and `gantt_track` records `track` for a round with no
   task write. The panel shows the focused task's five most recent events, and
   `gantt_context` includes a `## 任务轨迹（会话与轮次）` section.
 - **Optional services.** The host `tools` service is optional — without it the
@@ -695,7 +701,7 @@ user's words into a located task and a delegated execution, nothing else.
   protocol is the entire system prompt; the host task-protocol section never
   binds these sessions, and the dispatcher keeps each round lean by pulling the
   tree through `gantt_context` instead of carrying injected context.
-- **Tools.** The host's eight task tools, the knowledge trio, the delegation
+- **Tools.** The host's nine task tools, the knowledge quartet, the plan tool, the delegation
   pair, `web_search`/`web_fetch`, and one local executor tool
   (`gantt_execute`). There is no shell, filesystem, or editing surface: the
   dispatcher never executes.
@@ -729,10 +735,11 @@ user's words into a located task and a delegated execution, nothing else.
   enters `knowledge_entries`. The queue is capped at 20 and expires after 14
   days. A query
   (`gantt_knowledge_query`) reads them back by keyword, linked task, kind, or
-  tag, newest first, and never returns pending suggestions. Entries are
+  tag, newest first, and never returns pending suggestions; `gantt_knowledge_delete`
+  removes one confirmed entry by id. Entries are
   task-linked, and deleting the task clears the link instead of the row: a
-  lesson outlives the task it was learned on. The knowledge trio and the
-  delegation pair are globally registered host tools; a profile's toolbox
+  lesson outlives the task it was learned on. The knowledge quartet, the plan
+  tool, and the delegation pair are globally registered host tools; a profile's toolbox
   layer may defer them.
 
 The preset plugin (`src/host/long-run.js`) registers only the preset-scoped

@@ -11,6 +11,7 @@ import { registerRoutes } from './routes/index.js'
 import { createSessionTitles } from './session-titles.js'
 import { registerTools } from './tools.js'
 import { registerKnowledgeTools } from './knowledge.js'
+import { registerPlanTools } from './plan-tools.js'
 import { registerDispatchTools } from './dispatch.js'
 import { startNotifyDrainer } from './notify.js'
 
@@ -58,8 +59,9 @@ export function apply(ctx) {
     ctx.inject(['systemPrompt'], onPrompt)
     /** @param {GanttContext} toolsCtx */
     const onTools = (toolsCtx) => {
-      registerTools(toolsCtx, store, titles)
+      registerTools(toolsCtx, store, titles, modelUsage)
       registerKnowledgeTools(toolsCtx, store)
+      registerPlanTools(toolsCtx, store)
       registerDispatchTools(toolsCtx, store)
     }
     ctx.inject(['tools'], onTools)
@@ -79,8 +81,9 @@ export function apply(ctx) {
     }
     ctx.inject(['agents'], onAgents)
   } else {
-    registerTools(ctx, store, titles)
+    registerTools(ctx, store, titles, modelUsage)
     registerKnowledgeTools(ctx, store)
+    registerPlanTools(ctx, store)
     registerDispatchTools(ctx, store)
   }
 }

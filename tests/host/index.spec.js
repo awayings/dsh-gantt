@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { apply } from '../../src/host/index.js'
 import { DISPATCH_TOOL_NAMES } from '../../src/host/dispatch.js'
 import { KNOWLEDGE_TOOL_NAMES } from '../../src/host/knowledge.js'
+import { PLAN_TOOL_NAMES } from '../../src/host/plan-tools.js'
 import { TOOL_NAMES } from '../../src/host/tools.js'
 import { ROUTES, createContext, invoke } from '../helpers/host.js'
 
@@ -59,9 +60,12 @@ describe('plugin entry', () => {
       TOOL_NAMES.createTask,
       TOOL_NAMES.capture,
       TOOL_NAMES.suggestLanding,
+      TOOL_NAMES.deleteTask,
       KNOWLEDGE_TOOL_NAMES.save,
       KNOWLEDGE_TOOL_NAMES.suggest,
       KNOWLEDGE_TOOL_NAMES.query,
+      KNOWLEDGE_TOOL_NAMES.delete,
+      PLAN_TOOL_NAMES.plan,
       DISPATCH_TOOL_NAMES.agents,
       DISPATCH_TOOL_NAMES.delegate,
     ])

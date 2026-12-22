@@ -41,11 +41,11 @@ function focusTask() {
 }
 
 describe('gantt assistant tools', () => {
-  it('defines the eight model-facing tools with output schemas', () => {
+  it('defines the nine model-facing tools with output schemas', () => {
     const tools = toolDefinitions(store)
     expect(tools.map(entry => entry.name)).toEqual([
       TOOL_NAMES.context, TOOL_NAMES.search, TOOL_NAMES.decompose, TOOL_NAMES.update, TOOL_NAMES.track, TOOL_NAMES.createTask,
-      TOOL_NAMES.capture, TOOL_NAMES.suggestLanding,
+      TOOL_NAMES.capture, TOOL_NAMES.suggestLanding, TOOL_NAMES.deleteTask,
     ])
     for (const entry of tools) {
       expect(typeof entry.description).toBe('string')
@@ -54,14 +54,22 @@ describe('gantt assistant tools', () => {
     }
     const update = /** @type {any} */ (tool(tools, TOOL_NAMES.update))
     expect(update.parameters.properties.description.type).toBe('string')
+    for (const field of ['startDate', 'endDate', 'tags', 'links', 'lane', 'dep', 'landing', 'estimate', 'category', 'inspiration']) {
+      expect(update.parameters.properties[field]).toBeTruthy()
+    }
+    expect(update.parameters.properties.tags.type).toBe('array')
+    expect(update.parameters.properties.links.items.properties.type.enum).toEqual(['memory', 'file', 'url', 'task', 'note'])
     const context = /** @type {any} */ (tool(tools, TOOL_NAMES.context))
-    expect(Object.keys(context.parameters.properties).sort()).toEqual(['for', 'full', 'id'])
+    expect(Object.keys(context.parameters.properties).sort()).toEqual(['date', 'days', 'for', 'full', 'id', 'limit', 'root', 'view'])
+    expect(context.parameters.properties.view.enum).toEqual(['brief', 'day', 'export', 'health', 'timeline'])
     expect(context.description).toContain('下钻')
     expect(context.description).toContain('gantt_search')
     const decompose = /** @type {any} */ (tool(tools, TOOL_NAMES.decompose))
     expect(decompose.parameters.properties.children.items.properties.description.type).toBe('string')
     const capture = /** @type {any} */ (tool(tools, TOOL_NAMES.capture))
     expect(capture.parameters.properties.inspiration.type).toBe('string')
+    const remove = /** @type {any} */ (tool(tools, TOOL_NAMES.deleteTask))
+    expect(remove.parameters.required).toEqual(['id'])
   })
 
   it('resolves a task by internal id, ref, or point number', () => {
@@ -304,10 +312,10 @@ describe('gantt assistant tools', () => {
       effect,
     }
     registerTools(ctx, store)
-    expect(registered).toHaveLength(8)
+    expect(registered).toHaveLength(9)
     const disposer = /** @type {() => void} */ (effect.mock.calls[0][0]())
     disposer()
-    expect(dispose).toHaveBeenCalledTimes(8)
+    expect(dispose).toHaveBeenCalledTimes(9)
   })
 
   it('keeps the tools service as the receiver of register', () => {
@@ -323,8 +331,8 @@ describe('gantt assistant tools', () => {
       },
     }
     registerTools({ get: name => (name === 'tools' ? service : undefined) }, store)
-    expect(service.seen).toBe(8)
-    expect(registered).toHaveLength(8)
+    expect(service.seen).toBe(9)
+    expect(registered).toHaveLength(9)
   })
 
   it('registers without an effect seam and no-ops without a usable tools service', () => {
@@ -332,7 +340,7 @@ describe('gantt assistant tools', () => {
     const registered = []
     const tools = { register: (definition) => { registered.push(definition); return () => {} } }
     registerTools({ get: name => (name === 'tools' ? tools : undefined) }, store)
-    expect(registered).toHaveLength(8)
+    expect(registered).toHaveLength(9)
     registerTools({}, store)
     registerTools({ get: () => undefined }, store)
     registerTools({ get: () => ({}) }, store)

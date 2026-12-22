@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { GanttStore } from '../../src/host/store.js'
 import { KNOWLEDGE_TOOL_NAMES, knowledgeToolDefinitions, registerKnowledgeTools } from '../../src/host/knowledge.js'
+import { saveKnowledge } from '../../src/host/store/knowledge.js'
 
 /** @typedef {import('../../src/host/tools.js').GanttTool} GanttTool */
 
@@ -41,9 +42,11 @@ const execWithTurn = (turn = 4, preset = 'gantt-long-run') => /** @type {any} */
 })
 
 describe('knowledge tool definitions', () => {
-  it('defines the three model-facing tools with output schemas', () => {
+  it('defines the four model-facing tools with output schemas', () => {
     const tools = knowledgeToolDefinitions(store)
-    expect(tools.map(entry => entry.name)).toEqual([KNOWLEDGE_TOOL_NAMES.save, KNOWLEDGE_TOOL_NAMES.suggest, KNOWLEDGE_TOOL_NAMES.query])
+    expect(tools.map(entry => entry.name)).toEqual([
+      KNOWLEDGE_TOOL_NAMES.save, KNOWLEDGE_TOOL_NAMES.suggest, KNOWLEDGE_TOOL_NAMES.query, KNOWLEDGE_TOOL_NAMES.delete,
+    ])
     for (const entry of tools) {
       expect(typeof entry.description).toBe('string')
       expect(entry.output.schema.type).toBe('object')
@@ -221,6 +224,7 @@ describe('registerKnowledgeTools', () => {
       KNOWLEDGE_TOOL_NAMES.save,
       KNOWLEDGE_TOOL_NAMES.suggest,
       KNOWLEDGE_TOOL_NAMES.query,
+      KNOWLEDGE_TOOL_NAMES.delete,
     ])
     expect(disposers).toHaveLength(1)
     disposers[0]()
@@ -231,7 +235,7 @@ describe('registerKnowledgeTools', () => {
     const service = new FakeToolsService()
     const ctx = { get: () => service }
     registerKnowledgeTools(/** @type {any} */ (ctx), store)
-    expect(service.layers).toHaveLength(3)
+    expect(service.layers).toHaveLength(4)
   })
 
   it('tolerates a missing tools service', () => {
@@ -239,6 +243,16 @@ describe('registerKnowledgeTools', () => {
     registerKnowledgeTools(/** @type {any} */ ({ get: () => null }), store)
     registerKnowledgeTools(/** @type {any} */ ({ get: () => ({}) }), store)
     registerKnowledgeTools(/** @type {any} */ ({}), store)
+  })
+
+  it('deletes a confirmed knowledge entry by id', async () => {
+    const entry = saveKnowledge(store, { title: 'A', content: 'B' }, undefined)
+    const remove = tool(knowledgeToolDefinitions(store), KNOWLEDGE_TOOL_NAMES.delete)
+    const value = /** @type {any} */ (await remove.execute({ id: entry.id }, {}))
+    expect(value.message).toContain(`已删除知识「A」（lesson，${entry.id}）。`)
+    expect(store.db.prepare('SELECT COUNT(*) AS count FROM knowledge_entries').get()).toEqual({ count: 0 })
+    await expectToolError(remove.execute({ id: 'missing' }, {}), 'knowledge missing was not found', 404)
+    await expectToolError(remove.execute({}, {}), 'id is required')
   })
 })
 

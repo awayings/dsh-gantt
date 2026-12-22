@@ -8,7 +8,7 @@ user add instructions without editing the plugin:
 | --- | --- | --- | --- |
 | Static protocol section | `gantt:protocol`, order `700` | `PROTOCOL_SECTION` (`src/host/prompt.js`) | constant text |
 | Dynamic focus context | `gantt:focus`, order `530` | `renderFocusContext` (`src/host/prompt.js`) | `focus`, `tasks`, `task_events`, `knowledge_entries` |
-| `gantt_context` tool result | assistant tool | `contextMarkdown` (`src/host/tools.js`) | same tables, plus the tree stats |
+| `gantt_context` tool result | assistant tool | `contextMarkdown` (`src/host/tool-views.js`) | same tables, plus the tree stats |
 | Workbench prompt editor | client panel | `GanttWorkbench` (`src/client/pages/workbench.js`) | user input |
 
 The host contributes the first two through the optional `systemPrompt` service:
@@ -140,7 +140,7 @@ Rendering helpers live in `src/host/tree/chain.js`: `findFocus`, `depthOf`,
 `renderFocusChain`, `renderFocusDetail`, `renderTrajectory`, plus the
 `STATUS_LABELS`, `KIND_LABELS`, and `ACTION_LABELS` dictionaries. The assembly
 functions are `renderFocusContext` (`src/host/prompt.js`) and
-`contextMarkdown` (`src/host/tools.js`). Both render the same chain and detail,
+`contextMarkdown` (`src/host/tool-views.js`). Both render the same chain and detail,
 so a field added to `renderFocusDetail` appears in the runtime context and in
 the tool result at once.
 

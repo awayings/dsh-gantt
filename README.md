@@ -114,7 +114,7 @@ pnpm run deploy --uninstall     # 从 profile 移除 bundle
 
 ### 甘特长城 preset 简述
 
-安装本 bundle 同时会声明第二个 agent preset——**甘特长城**（`gantt-long-run`），用于轻量派单会话：persona 自足完整（派单协议本身就是整个系统提示词，host 任务协议不绑定这些会话）；每轮把落点判定收口成三种之一——用户点名的挂现有任务、落点下新建子任务、闲聊直接回答；定位前先 `gantt_knowledge_query` 查同类请求的历史判定，判定后 `gantt_knowledge_save` 沉淀经验；执行交给能力匹配的注册远程 Agent（`gantt_delegate`，SSH 派发自包含简报、不等结果）或本地标准模式 subagent（`gantt_execute`）。知识三件套与派发对已由 host 全局注册；普通会话用 `gantt_knowledge_suggest` 提交待确认建议，确认后才入库。部署里的 toolbox 收纳层（如 dsh-lazy-tools）默认把 gantt 前缀工具折叠为按需加载。分发者操作手册以 bundled skill 随插件包分发（`skills/gantt-dispatch-flow/SKILL.md`），仍只挂在该 preset 层。详见下文「甘特长城 preset」节与 [docs/long-run-persona.md](docs/long-run-persona.md)。
+安装本 bundle 同时会声明第二个 agent preset——**甘特长城**（`gantt-long-run`），用于轻量派单会话：persona 自足完整（派单协议本身就是整个系统提示词，host 任务协议不绑定这些会话）；每轮把落点判定收口成三种之一——用户点名的挂现有任务、落点下新建子任务、闲聊直接回答；定位前先 `gantt_knowledge_query` 查同类请求的历史判定，判定后 `gantt_knowledge_save` 沉淀经验；执行交给能力匹配的注册远程 Agent（`gantt_delegate`，SSH 派发自包含简报、不等结果）或本地标准模式 subagent（`gantt_execute`）。知识四件套、计划工具与派发对已由 host 全局注册；普通会话用 `gantt_knowledge_suggest` 提交待确认建议，确认后才入库。部署里的 toolbox 收纳层（如 dsh-lazy-tools）默认把 gantt 前缀工具折叠为按需加载。分发者操作手册以 bundled skill 随插件包分发（`skills/gantt-dispatch-flow/SKILL.md`），仍只挂在该 preset 层。详见下文「甘特长城 preset」节与 [docs/long-run-persona.md](docs/long-run-persona.md)。
 
 ## 数据源
 
@@ -264,40 +264,50 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 ## 模型工具
 
-插件注册给模型的全部工具共 12 个，分三组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。逐项参数与返回、标准流程、闭环关系和不覆盖的边界见 [docs/tools.md](docs/tools.md)。
+插件注册给模型的全部工具共 16 个，分四组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。逐项参数与返回、标准流程、闭环关系和不覆盖的边界见 [docs/tools.md](docs/tools.md)。
 
-### 每会话八件套（host 注册）
+### 每会话九件套（任务树工具，host 注册）
 
-host 插件在 tools 服务上为**每个会话**注册八个助手工具；写入走 store 校验，自动记录会话与轮次溯源：
+host 插件在 tools 服务上为**每个会话**注册九个任务树助手工具；写入走 store 校验，自动记录会话与轮次溯源：
 
 | 工具 | 说明 |
 | --- | --- |
-| `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；传 `id` 按父任务逐层下钻，传 `for`=一句话标题在无聚焦概览后附全树落点建议。树未变只回一行提示。聚焦状态免探测（提示含「甘特图聚焦上下文」块即已聚焦）；无聚焦开场用 `gantt_suggest_landing`，材料不够再调本工具 |
+| `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；传 `id` 按父任务逐层下钻，传 `for`=一句话标题在无聚焦概览后附全树落点建议，传 `view`=brief/day/export/health/timeline 读每日简报、日计划、上下文导出、使用健康或指标时序。树未变只回一行提示。聚焦状态免探测（提示含「甘特图聚焦上下文」块即已聚焦）；无聚焦开场用 `gantt_suggest_landing`，材料不够再调本工具 |
 | `gantt_search` | 检索甘特任务（只读）：按关键词全树匹配标题、描述、完成标准，和/或按完成时间窗（`completedSince` / `completedUntil`，`YYYY-MM-DD` 闭区间，按任务日时区）查询完成记录；同一任务窗口内多次完成去重取最新并附次数，结果带完成时间、完成证据、链路、会话与轮次。`q` 与完成时间窗至少给一个，同时给时取交集。查「今天/昨天完成了什么」用它，不要逐层翻全树 |
 | `gantt_create_task` | 三种落点：传 `parent` → 作为其末位子任务；传 `id` → 在参照任务同级末尾追加；无聚焦且都不传 → 由插件按标题全树判定落点（判定唯一直接写入并给理由，拿不准回 ≤3 个候选，下一轮带 `parent`/`id` 重调）。建议带可验证的完成标准 `doneWhen` |
 | `gantt_decompose` | 把聚焦任务拆成子任务写进树；每个子任务必须带可验证 `doneWhen`；单次最多 100 个，层级不设上限 |
-| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason`；`moveTo` 把任务移动到指定容器下作为其末位子任务（误挂纠错出口） |
+| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准 / 起止日期 / 完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason`；`moveTo` 把任务移动到指定容器下作为其末位子任务（误挂纠错出口） |
 | `gantt_track` | 本轮没有任务树写入时的收尾轨迹关联：`summary` 写清本轮做了什么；无聚焦时按 summary 内容全树找最贴合任务，拿不准回候选 |
 | `gantt_capture` | 未定型灵感捕捉：在支线或任务下建子任务，不写完成标准、不排期，灵感原话进 `inspiration` 字段，之后由人定型；无聚焦时同样按标题判定容器；与 `gantt_create_task` 的分工是「先落账后定型」vs「已定型」 |
 | `gantt_suggest_landing` | 只读预判：传一句话标题（可带 `doneWhen`/`description`），返回全树判定——唯一给建议父容器与理由，并列给 ≤3 个候选（各自标明作为子任务还是同级），无覆盖说明无强归属。无聚焦会话的开场第一步：返回附第一层概览，一次调用拿到判定与树概览，判定唯一即可直接 `gantt_create_task` / `gantt_capture` 落账 |
+| `gantt_delete_task` | 删除一个任务及其全部子任务（永久）；必须传 `id`，关联知识只解绑不删除，父任务轨迹留一条记录；只在用户明确要求删除时使用 |
 
 无聚焦会话的落地判定（落点分类器）在 [docs/landing-attribution.md](docs/landing-attribution.md)：整树打分 + 子/兄规则 + 两轮落账，改判定必须过回放门禁。
 
 ### 知识库工具（host 全局注册）
 
-与八件套注册在同一个 host tools 服务上，所有会话可用；默认由 profile 的 toolbox 收纳层按需加载（`dsh-lazy-tools` 的 `gantt` 组默认 lazy）。确认后的知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久。普通会话不再直接写知识库，而是提交待确认建议；用户确认后才落库：
+与任务树九件套注册在同一个 host tools 服务上，所有会话可用；默认由 profile 的 toolbox 收纳层按需加载（`dsh-lazy-tools` 的 `gantt` 组默认 lazy）。确认后的知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久。普通会话不再直接写入/替换知识库，而是提交待确认建议；用户确认后才落库：
 
 | 工具 | 说明 |
 | --- | --- |
 | `gantt_knowledge_save` | 仅 `gantt-long-run` 派发会话（及无会话的手动调用）直接写入/整体替换：为什么落这个任务、评价反馈、可复用的经验教训。普通会话调用会被拒绝并提示改用 `gantt_knowledge_suggest` |
 | `gantt_knowledge_suggest` | 普通会话提交待确认建议：`title` + `content` 必填；`kind` 默认 `lesson`；`taskId` 接受内部 id、点号 id 或编号；自动记录写入会话与轮次。用户确认前不进 `knowledge_entries`，也不进查询和聚焦注入 |
 | `gantt_knowledge_query` | 查过往判定与经验：`query` 关键词（匹配标题与正文）、`taskId` 关联任务、`kind` 类型、`tag` 标签、`limit`（默认 8、上限 50），最新在前；返回 markdown——每条含 id、关联任务、日期、标签与 240 字符内容摘要。定位任务前先查一次同类请求的历史判定，避免重复踩坑 |
+| `gantt_knowledge_delete` | 按 `id` 删除一条已确认知识（永久）；只删知识条目，不删关联任务，待确认建议不受影响；普通会话也可用，先查询确认 id |
 
 待确认建议在甘特图页面的「知识待确认」里查看、采纳或丢弃，也可走 `/api/gantt/knowledge/suggestions` 三条 HTTP 路由。队列最多 20 条、14 天过期，每次列举/新增都会清掉过期与超量旧项；重复提交只刷新有效期。知识只进库表、不留在对话里——派单会话长期跑而上下文不膨胀，靠的就是这条。
 
+### 计划工具（host 全局注册）
+
+与任务树工具同一 tools 服务全局注册；日计划读取走 `gantt_context` 的 `view=day`，写操作走：
+
+| 工具 | 说明 |
+| --- | --- |
+| `gantt_plan` | `action=status` 更新一个计划块的状态与备注（`id` 来自 `gantt_context { view: "day" }`）；`action=import` 从 tracker markdown 重新导入计划（会按 tracker 快照同步导入的任务树并重写计划块，可能覆盖手工导入的计划） |
+
 ### 派发工具对（host 全局注册）
 
-与八件套同一 tools 服务全局注册；默认同样折叠在 toolbox 里按需加载。
+与任务树工具同一 tools 服务全局注册；默认同样折叠在 toolbox 里按需加载。
 
 | 工具 | 说明 |
 | --- | --- |
@@ -362,7 +372,7 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 - **远程 Agent**：`gantt_agents` 列出 MCP 注册的操作者及各自能力；`gantt_delegate` 认领任务的操作者，把简报经其登记的 `dispatch:` 命令走 SSH 转发——与 `scripts/remote-exec.mjs` 同一守卫与审计日志——拿到启动 ack 即返回，远端 worker 自己经 gantt MCP 面上报结果。`report_completion` 或 done/blocked/cancelled 的 `update_task` 落库时，插件在本进程内把一条轻量通知（点号+状态，不含报告正文）steer 进分发会话：分发会话无需等下一轮 `gantt_context` 才看到变化，醒来后照旧读轨迹转告用户；状态权威始终在任务树与轨迹里。
 - **本地兜底**：`gantt_execute` 委派工具派给标准模式 subagent（`agentPreset: standard`，无模型可见覆盖），执行落在带全量工具集与任务协议的 subagent 上。
 
-领域知识在远端时，也可让远程 Agent 只拆解（`goal=decompose`）。派发简报——用户原话、30 字内路由注记、相关链接——存进子任务的 `description`，工作台按 markdown 渲染；简报同时写明读文件纪律：不要求通读大源码/文档，先 grep 定位再按 offset/limit 分段读（单次 ≤200 行），避免整读内容驻留执行者上下文并在之后每一步重发；prompt 引用它：没有任何机制把任务自动注入执行者——本地 executor 虽带 host 任务工具、远端 worker 走 gantt MCP，但都得先被告知是哪个任务，简报自包含才不依赖它们主动拉取。本机 subagent 的完成通知由宿主自动投回派单会话；远端只回启动 ack，结果经 gantt MCP 写回任务树、从轨迹里看。知识三件套与派发对现在是 host 全局工具；每条确认后的知识存同一 SQLite 库（`knowledge_entries`），关联落点任务，任务没了也只解绑、永不删行；普通会话经 `gantt_knowledge_suggest` 提交待确认建议。分发者每轮操作手册以技能形式随包分发（`skills/gantt-dispatch-flow/SKILL.md`，`src/host/dispatch-skill.js` 注册为 bundled skill）：只在甘特长城会话的技能目录出现，标准会话与其他 preset 一律不列出；安装插件即得、无需每台机拷贝，用户或项目里的同名技能优先于包内版。派单者原样转达收尾报告、对 executor 交回的东西重新定位。persona 镜像在 [docs/long-run-persona.md](docs/long-run-persona.md) 供阅读，`tests/host/preset.spec.js` 逐字节 pin 住。
+领域知识在远端时，也可让远程 Agent 只拆解（`goal=decompose`）。派发简报——用户原话、30 字内路由注记、相关链接——存进子任务的 `description`，工作台按 markdown 渲染；简报同时写明读文件纪律：不要求通读大源码/文档，先 grep 定位再按 offset/limit 分段读（单次 ≤200 行），避免整读内容驻留执行者上下文并在之后每一步重发；prompt 引用它：没有任何机制把任务自动注入执行者——本地 executor 虽带 host 任务工具、远端 worker 走 gantt MCP，但都得先被告知是哪个任务，简报自包含才不依赖它们主动拉取。本机 subagent 的完成通知由宿主自动投回派单会话；远端只回启动 ack，结果经 gantt MCP 写回任务树、从轨迹里看。知识四件套、计划工具与派发对现在是 host 全局工具；每条确认后的知识存同一 SQLite 库（`knowledge_entries`），关联落点任务，任务没了也只解绑、永不删行；普通会话经 `gantt_knowledge_suggest` 提交待确认建议。分发者每轮操作手册以技能形式随包分发（`skills/gantt-dispatch-flow/SKILL.md`，`src/host/dispatch-skill.js` 注册为 bundled skill）：只在甘特长城会话的技能目录出现，标准会话与其他 preset 一律不列出；安装插件即得、无需每台机拷贝，用户或项目里的同名技能优先于包内版。派单者原样转达收尾报告、对 executor 交回的东西重新定位。persona 镜像在 [docs/long-run-persona.md](docs/long-run-persona.md) 供阅读，`tests/host/preset.spec.js` 逐字节 pin 住。
 
 ## 验证与质量门禁
 
@@ -415,9 +425,11 @@ host 插件在 tools 服务上为**每个会话**注册八个助手工具；写�
 | `src/host/clock.js` | 任务日日期与下一个 08:00（`DSH_GANTT_TZ`，默认 `Asia/Shanghai`） |
 | `src/host/session-titles.js` | 轨迹行的会话标题解析 |
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
-| `src/host/tools.js` | 八件套助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
+| `src/host/tools.js` | 九件套任务树助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
+| `src/host/tool-views.js` | `gantt_context` 的读侧渲染：聚焦/概览上下文、落点建议，以及 brief/day/export/health/timeline 视图 |
+| `src/host/plan-tools.js` | `gantt_plan` 工具：计划块状态/备注更新与 tracker 导入，及其注册 |
 | `src/host/telemetry.js` | 助手工具使用遥测：会话/轮次提取与 `noteUsage` / `noteClassification` / `noteResolution` 记录辅助 |
-| `src/host/knowledge.js` | host 全局注册的知识三件套（`gantt_knowledge_save` / `gantt_knowledge_suggest` / `gantt_knowledge_query`）与普通会话直写门禁 |
+| `src/host/knowledge.js` | host 全局注册的知识四件套（`gantt_knowledge_save` / `gantt_knowledge_suggest` / `gantt_knowledge_query` / `gantt_knowledge_delete`）与普通会话直写门禁 |
 | `src/host/dispatch.js` | host 全局注册的派发对（`gantt_agents` / `gantt_delegate`）：endpoint 方案 transport 表（当前 SSH；daemon 直连在规划）、注册列表、自包含简报、委派挂账通知 |
 | `src/host/notify.js` | 远程完成通知排空：定时把补全的 `dispatch_notices` 以一条轻量消息 steer 进分发会话（`agents` 服务，at-least-once + 过期清扫） |
 | `src/host/dispatch-ssh.js` | SSH 派发 transport：解析 Agent 的 `ssh://` endpoint 与 `dispatch:` 命令，守卫下转发一条简报 |

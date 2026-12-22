@@ -203,6 +203,16 @@ describe('usageFromCall', () => {
     expect(unknown).toEqual({ entry: null, focused: true })
   })
 
+  it('maps context view reads and ignores failed views', () => {
+    const view = usageFromCall(makeCall({ args: { view: 'brief' }, text: '# 每日简报' }), true)
+    expect(view).toEqual({
+      entry: { kind: 'context', tool: 'gantt_context', result: 'brief', meta: { mode: 'brief', chars: 6, backfilled: true } },
+      focused: true,
+    })
+    expect(usageFromCall(makeCall({ args: { view: 'brief' }, ok: false, text: 'bad' }), true))
+      .toEqual({ entry: null, focused: true })
+  })
+
   it('maps moveTo corrections and ignores other or failed writes', () => {
     const moved = usageFromCall(makeCall({ name: 'gantt_update_task', args: { id: '3.1', moveTo: '2' } }), false)
     expect(moved).toEqual({

@@ -8,20 +8,27 @@
 
 import { createHash } from 'node:crypto'
 import { GanttError } from './errors.js'
-import { flattenTree } from './tree.js'
-import { agentNameMap } from './store/agents.js'
+import { LINK_TYPES, flattenTree } from './tree.js'
 import { suggestLanding } from './tree/classify.js'
-import { STATUS_LABELS, findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
+import { STATUS_LABELS } from './tree/chain.js'
 import { currentTurn, noteClassification, noteResolution, noteUsage, sessionIdOf } from './telemetry.js'
 import { SEARCH_TOOL_NAME, createSearchTool } from './tool-search.js'
+import {
+  contextMarkdown,
+  landingAdviceLines,
+  landingCandidateLines,
+  landingLabels,
+  renderBriefView,
+  renderDayView,
+  renderExportView,
+  renderHealthView,
+  renderTimelineView,
+} from './tool-views.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 /** @typedef {import('./tree/classify.js').LandingDecision} LandingDecision */
 /** @typedef {import('./tree/classify.js').LandingEmpty} LandingEmpty */
 /** @typedef {import('./tree/classify.js').LandingRow} LandingRow */
-/** Rendered landing labels of one call: point number or ref, ancestor chain,
- * and title, by internal id.
- * @typedef {{ labelOf: (id: string) => string, chainOf: (id: string) => string, titleOf: (id: string) => string }} LandingLabels */
 /** @typedef {{ name: string, description: string, parameters: Record<string, unknown>,
  * output: { schema: Record<string, unknown>, render: (args: unknown, value: any) => any[] },
  * execute: (args: any, exec: any) => Promise<unknown> }} GanttTool */
@@ -35,7 +42,39 @@ export const TOOL_NAMES = {
   createTask: 'gantt_create_task',
   capture: 'gantt_capture',
   suggestLanding: 'gantt_suggest_landing',
+  deleteTask: 'gantt_delete_task',
   search: SEARCH_TOOL_NAME,
+}
+
+/** Date parameters shared by the task create/update/decompose schemas. */
+const DATE_PROPERTIES = {
+  startDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
+  endDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
+}
+
+/** Full task metadata parameters shared by the task tool schemas. */
+const METADATA_PROPERTIES = {
+  lane: { type: 'string', description: '可选，泳道。' },
+  dep: { type: 'string', description: '可选，依赖（通常为 node:... 或任务编号）。' },
+  landing: { type: 'string', description: '可选，落点。' },
+  estimate: { type: 'string', description: '可选，预计耗时，如 30min。' },
+  category: { type: 'string', description: '可选，A/B 类或自定义分类。' },
+  inspiration: { type: 'string', description: '可选，灵感来源。' },
+  links: {
+    type: 'array',
+    description: '可选，链接数组，最多 20 条；传空数组清空。',
+    items: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        type: { type: 'string', enum: [...LINK_TYPES], description: '链接类型。' },
+        ref: { type: 'string', description: '链接目标。' },
+        label: { type: 'string', description: '可选，显示名。' },
+      },
+      required: ['type', 'ref'],
+    },
+  },
+  tags: { type: 'array', items: { type: 'string' }, description: '可选，标签数组，最多 20 个；传空数组清空。' },
 }
 
 /** Digest of the last context a conversation read, keyed by session id. An
@@ -45,16 +84,6 @@ const lastContextBySession = new Map()
 
 /** Conversations remembered at once; beyond that the oldest entry drops. */
 const LAST_CONTEXT_CAP = 512
-
-/**
- * The agents' display names by id, so a task's operator renders as a name
- * rather than a uuid.
- * @param {GanttStore} store
- * @returns {Map<string, string>}
- */
-function agentNamesOf(store) {
-  return agentNameMap(store.listAgents({ limit: 100 }))
-}
 
 /**
  * Remember one conversation's context digest, evicting the oldest entries
@@ -113,70 +142,6 @@ export function resolveTaskId(store, value) {
 
 /**
  * @param {GanttStore} store
- * @param {unknown} sessionId
- * @param {import('./session-titles.js').SessionTitles | null} titles
- * @param {string} [forTitle] one-line title of new work: appends the landing
- * suggestion to the no-focus overview
- * @param {LandingDecision | LandingEmpty} [forDecision] precomputed decision for forTitle
- * @returns {Promise<string>}
- */
-async function contextMarkdown(store, sessionId, titles, forTitle, forDecision) {
-  const snapshot = store.snapshot()
-  const tasks = snapshot.tasks
-  const focus = findFocus(tasks, typeof sessionId === 'string' && sessionId !== '' ? store.focusOf(sessionId) : null)
-  const stats = snapshot.stats
-  const lines = [
-    `# 甘特图任务上下文（今天 ${snapshot.today}）`,
-    `- 任务总数：${stats.total}，进行中 ${stats.inProgress}，已完成 ${stats.done}，逾期 ${stats.overdue}`,
-  ]
-  if (focus !== null) {
-    lines.push('', ...renderFocusChain(tasks, focus), ...renderFocusDetail(tasks, focus, agentNamesOf(store)), '', '## 任务轨迹（会话与轮次）')
-    const events = store.trajectory({ taskId: focus.id, limit: 8 })
-    const resolved = titles === null ? new Map() : await titles.resolve(events.map(event => event.sessionId))
-    lines.push(...(events.length === 0 ? ['（暂无会话记录）'] : renderTrajectory(events, resolved)))
-  } else {
-    lines.push(
-      '',
-      '## 当前会话没有聚焦任务',
-      '用户可以在右侧甘特图面板点选一个任务来聚焦，也可以直接说出任务标题或点号 id。下面是第一层概览（每条支线连同子任务数与进行中/逾期统计）；传 id 参数可按父任务逐层下钻：',
-      '',
-      store.treeOverview().markdown,
-    )
-    if (forTitle !== undefined && forTitle.trim() !== '') {
-      const decision = /** @type {LandingDecision | LandingEmpty} */ (forDecision)
-      lines.push('', '## 落点建议（for ' + forTitle + '）', ...landingAdviceLines(store, decision))
-    }
-  }
-  return lines.join('\n')
-}
-
-/**
- * The landing advice block shared by gantt_context's `for` appendix and the
- * gantt_suggest_landing tool.
- * @param {GanttStore} store
- * @param {import('./tree/classify.js').LandingDecision | import('./tree/classify.js').LandingEmpty} decision
- * @returns {string[]}
- */
-function landingAdviceLines(store, decision) {
-  if (decision.decision === 'empty') return ['- 任务树为空，无法判定落点。']
-  const labels = landingLabels(store)
-  const attach = decision.attachId
-  if (decision.decision === 'reuse') {
-    return [`- 近重复：${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 已覆盖此工作（${decision.reason}），直接 gantt_track 到它或改标题。`]
-  }
-  if (['ambiguous', 'line', 'orphan'].includes(decision.decision)) {
-    const candidates = landingCandidateLines(decision, labels)
-    return [`- ${decision.decision === 'orphan' ? '无强归属' : '无法唯一判定'}（${decision.reason}）：`, ...candidates.map(line => `- ${line}`)]
-  }
-  const asChild = decision.decision === 'child'
-  return [
-    `- 判定：${asChild ? `挂到 ${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 下作为其子任务` : `挂到 ${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 下与 ${labels.labelOf(decision.scores.best.id)} 并列`}${decision.decisive ? '' : '（建议，需确认）'}（${decision.reason}）。`,
-    ...landingCandidateLines(decision, labels).map(line => `- 备选 ${line}`),
-  ]
-}
-
-/**
- * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
  * @returns {{ ok: boolean, message: string }}
@@ -205,7 +170,10 @@ function updateTask(store, args, exec) {
   const id = resolveTaskId(store, args.id)
   /** @type {Record<string, unknown>} */
   const patch = {}
-  for (const field of ['title', 'description', 'status', 'progress', 'doneWhen', 'blockedReason']) {
+  for (const field of [
+    'title', 'description', 'status', 'progress', 'doneWhen', 'blockedReason',
+    'startDate', 'endDate', 'lane', 'dep', 'landing', 'estimate', 'category', 'inspiration', 'links', 'tags',
+  ]) {
     if (args[field] !== undefined) patch[field] = args[field]
   }
   /** @type {string | null} */
@@ -239,6 +207,48 @@ function updateTask(store, args, exec) {
   const label = moveToLabel === null ? taskLabel(task) : `${beforeLabel} → ${taskLabel(task)}`
   const moved = moveToLabel === null ? '' : `，已移动到 ${moveToLabel} 下`
   return { ok: true, message: `已更新 ${label} ${task.title}：状态 ${STATUS_LABELS[task.status] ?? task.status}，进度 ${task.progress}%${moved}。${recorded}` }
+}
+
+/**
+ * Count one task node and all of its descendants.
+ * @param {any} node
+ * @returns {number}
+ */
+function countTreeNodes(node) {
+  let count = 1
+  for (const child of node.children ?? []) count += countTreeNodes(child)
+  return count
+}
+
+/**
+ * Delete one task and all of its descendants. The linked knowledge entries
+ * survive as unlinked rows (the schema's ON DELETE SET NULL), so a lesson
+ * outlives the task it was learned on. The deletion is recorded as a track
+ * event on the surviving parent when there is one.
+ * @param {GanttStore} store
+ * @param {any} args
+ * @param {any} exec
+ * @returns {{ ok: boolean, message: string }}
+ */
+function deleteTask(store, args, exec) {
+  const id = resolveTaskId(store, args.id)
+  const node = store.getNode(id)
+  if (node === null) throw new GanttError(`task ${id} was not found`, 404)
+  const total = countTreeNodes(node)
+  const label = taskLabel(node)
+  const title = node.title
+  const parentId = node.parentId
+  const origin = originOf(exec)
+  store.delete(id)
+  if (origin !== undefined && parentId !== null) {
+    store.recordTrack({
+      taskId: parentId,
+      sessionId: origin.sessionId,
+      turn: origin.turn,
+      detail: `deleted ${label} ${title} (${total} tasks)`,
+    })
+  }
+  return { ok: true, message: `已删除任务 ${label} ${title}（含 ${total - 1} 个子任务，共 ${total} 个任务）。关联知识只解绑不删除。` }
 }
 
 /**
@@ -288,54 +298,6 @@ function landingDecisionOf(store, args, purpose) {
     ? { title: /** @type {string} */ (args.summary) }
     : { title: args.title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration }
   return { rows, decision: suggestLanding(rows, query) }
-}
-
-/**
- * Rendered landing labels and ancestor chains for one call: a single flatten
- * pass over the tree.
- * @param {GanttStore} store
- * @returns {LandingLabels}
- */
-function landingLabels(store) {
-  const byId = new Map(flattenTree(store.tree()).map(node => [node.id, node]))
-  /** @param {string} id @returns {string} */
-  const labelOf = id => taskLabel(/** @type {any} */ (byId.get(id)))
-  /** @param {string} id @returns {string} */
-  const titleOf = id => /** @type {any} */ (byId.get(id)).title
-  /** @param {string} id @returns {string} */
-  const chainOf = (id) => {
-    /** @type {string[]} */
-    const titles = []
-    /** @type {string | null} */
-    let parentId = byId.get(id)?.parentId ?? null
-    while (parentId !== null) {
-      const node = /** @type {any} */ (byId.get(parentId))
-      titles.unshift(`${taskLabel(node)} ${node.title}`)
-      parentId = node.parentId
-    }
-    return titles.join(' → ')
-  }
-  return { labelOf, chainOf, titleOf }
-}
-
-/**
- * The ≤3 candidate lines of a landing the classifier refuses to write on its
- * own, each naming the exact re-call shape.
- * @param {LandingDecision} decision
- * @param {LandingLabels} labels
- * @returns {string[]}
- */
-function landingCandidateLines(decision, labels) {
-  const markers = ['①', '②', '③']
-  return decision.candidates.map((candidate, index) => {
-    const label = labels.labelOf(candidate.id)
-    const chain = labels.chainOf(candidate.id)
-    const where = chain === '' ? '' : `（${chain}）`
-    const shape = candidate.as === 'child'
-      ? `作为其子任务 → gantt_create_task 传 parent=${label}`
-      : `与 ${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))} 并列 → gantt_create_task 传 id=${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))}`
-    return `${markers[index]} ${label} ${labels.titleOf(candidate.id)}${where}（分数 ${candidate.score.toFixed(2)}）— ${shape}`
-  })
 }
 
 /**
@@ -478,6 +440,12 @@ function capture(store, args, exec) {
     description: args.description,
     inspiration,
     category: args.category,
+    lane: args.lane,
+    dep: args.dep,
+    landing: args.landing,
+    estimate: args.estimate,
+    links: args.links,
+    tags: args.tags,
     status: 'todo',
   }))
   // create() records no origin of its own; write the trajectory explicitly and
@@ -526,9 +494,18 @@ function createTask(store, args, exec) {
     doneWhen: args.doneWhen,
     description: args.description,
     status: args.status,
+    progress: args.progress,
     blockedReason: args.blockedReason,
     startDate: args.startDate,
     endDate: args.endDate,
+    lane: args.lane,
+    dep: args.dep,
+    landing: args.landing,
+    estimate: args.estimate,
+    category: args.category,
+    inspiration: args.inspiration,
+    links: args.links,
+    tags: args.tags,
   }
   if (typeof args.parent === 'string' && args.parent.trim() !== '') {
     const parentId = resolveTaskId(store, args.parent)
@@ -574,13 +551,14 @@ function createTask(store, args, exec) {
  * without a live tools service.
  * @param {GanttStore} store
  * @param {import('./session-titles.js').SessionTitles | null} [titles]
+ * @param {import('./model-usage.js').ModelUsageScanner} [modelUsage]
  * @returns {GanttTool[]}
  */
-export function toolDefinitions(store, titles = null) {
+export function toolDefinitions(store, titles = null, modelUsage = undefined) {
   return [
     {
       name: TOOL_NAMES.context,
-      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。查关键词或某时间段完成的任务用 gantt_search，不要逐层翻全树。拆解任务或回答任务问题前，提示中的材料不够时再调用。',
+      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。查关键词或某时间段完成的任务用 gantt_search，不要逐层翻全树。拆解任务或回答任务问题前，提示中的材料不够时再调用。传 view 可改读其他只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序；配合 date/days/root/limit。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -588,6 +566,11 @@ export function toolDefinitions(store, titles = null) {
           full: { type: 'boolean', description: '可选，强制返回完整上下文；默认树未变化时只回一行提示。' },
           id: { type: 'string', description: '可选，下钻父任务：内部 id、点号 id 或编号（如 1.12）；传入时返回该任务下一层的子任务概览，带「N 个子任务」后缀的条目可继续下钻。' },
           for: { type: 'string', description: '可选，一句话标题：未聚焦时附上这块新工作的全树落点建议（gantt_suggest_landing 的同款判定）。' },
+          view: { type: 'string', enum: ['brief', 'day', 'export', 'health', 'timeline'], description: '可选，改读只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序；省略时读聚焦/概览上下文。' },
+          date: { type: 'string', description: '可选，YYYY-MM-DD；view=brief/day/export 的日期，默认今天。' },
+          days: { type: 'integer', description: '可选，1–365；view=health 默认 30，view=timeline 默认 90。' },
+          root: { type: 'string', description: '可选；view=export 的根任务（内部 id、点号 id 或编号）。' },
+          limit: { type: 'integer', description: '可选；view=export 的字符上限，默认 12000，范围 1000–60000。' },
         },
       },
       output: {
@@ -600,6 +583,27 @@ export function toolDefinitions(store, titles = null) {
         render: (_args, value) => [{ type: 'text', text: value.markdown }],
       },
       async execute(args, exec) {
+        const view = typeof args.view === 'string' ? args.view.trim() : ''
+        if (view !== '') {
+          /** @type {string} */
+          let markdown
+          if (view === 'brief') markdown = renderBriefView(store, args.date)
+          else if (view === 'day') markdown = renderDayView(store, args.date)
+          else if (view === 'export') {
+            const root = typeof args.root === 'string' && args.root.trim() !== '' ? resolveTaskId(store, args.root) : args.root
+            markdown = renderExportView(store, { ...args, root })
+          }
+          else if (view === 'health') markdown = await renderHealthView(store, { days: args.days, titles })
+          else if (view === 'timeline') markdown = await renderTimelineView(store, { days: args.days, titles, modelUsage })
+          else throw new GanttError('view must be one of brief, day, export, health, timeline')
+          noteUsage(store, exec, {
+            kind: 'context',
+            tool: TOOL_NAMES.context,
+            result: view,
+            meta: { mode: view, chars: markdown.length },
+          })
+          return { ok: true, markdown }
+        }
         // A drill-down read is a different document each call, so it bypasses
         // the unchanged-since-last-read shortcut, which only covers the
         // default context. A `for` landing suggestion is per-query the same
@@ -697,10 +701,9 @@ export function toolDefinitions(store, titles = null) {
                 title: { type: 'string', description: '子任务标题。' },
                 doneWhen: { type: 'string', description: '可验证的完成标准：做完了吗？怎么证明？' },
                 description: { type: 'string', description: '可选，子任务描述（纯文本或 markdown，最多 4000 字符）。' },
-                estimate: { type: 'string', description: '可选，预计耗时，如 30min。' },
-                category: { type: 'string', description: '可选，A/B 类或自定义分类。' },
-                landing: { type: 'string', description: '可选，落点。' },
-                inspiration: { type: 'string', description: '可选，灵感来源。' },
+                progress: { type: 'integer', description: '可选，0–100 的进度。' },
+                ...DATE_PROPERTIES,
+                ...METADATA_PROPERTIES,
                 status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；status 为 blocked 时必须同时给出 blockedReason。' },
                 blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）。' },
               },
@@ -725,7 +728,7 @@ export function toolDefinitions(store, titles = null) {
     },
     {
       name: TOOL_NAMES.update,
-      description: '更新一个甘特图任务的状态、进度、标题、描述或完成标准。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。',
+      description: '更新一个甘特图任务的状态、进度、标题、描述、完成标准、起止日期或完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -737,6 +740,8 @@ export function toolDefinitions(store, titles = null) {
           title: { type: 'string', description: '可选，新标题。' },
           description: { type: 'string', description: '可选，新描述（纯文本或 markdown，最多 4000 字符；传空字符串清空）。' },
           doneWhen: { type: 'string', description: '可选，新的完成标准。' },
+          ...DATE_PROPERTIES,
+          ...METADATA_PROPERTIES,
           moveTo: { type: 'string', description: '可选，移动到哪条支线或任务下：内部 id、点号 id 或编号（如 1 或 1.4.3）；任务会变成它的末位子任务，编号按新位置取槽位，其余任务编号不变。' },
           summary: { type: 'string', description: '可选，完成证据或更新说明（写入任务轨迹）。' },
         },
@@ -792,10 +797,11 @@ export function toolDefinitions(store, titles = null) {
           title: { type: 'string', description: '新同级任务的标题。' },
           doneWhen: { type: 'string', description: '可选，可验证的完成标准：做完了吗？怎么证明？' },
           description: { type: 'string', description: '可选，说明或备注。' },
+          progress: { type: 'integer', description: '可选，0–100 的进度。' },
           status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；blocked 需要同时给 blockedReason。' },
           blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）。' },
-          startDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
-          endDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
+          ...DATE_PROPERTIES,
+          ...METADATA_PROPERTIES,
         },
         required: ['title'],
       },
@@ -824,6 +830,12 @@ export function toolDefinitions(store, titles = null) {
           inspiration: { type: 'string', description: '灵感原话或来源，尽量原样保留；必填，它是灵感池与未定型标记的依据。' },
           description: { type: 'string', description: '可选，补充说明（最多 4000 字符）。' },
           category: { type: 'string', description: '可选，类别。' },
+          lane: { type: 'string', description: '可选，泳道。' },
+          dep: { type: 'string', description: '可选，依赖（通常为 node:... 或任务编号）。' },
+          landing: { type: 'string', description: '可选，落点。' },
+          estimate: { type: 'string', description: '可选，预计耗时，如 30min。' },
+          links: METADATA_PROPERTIES.links,
+          tags: METADATA_PROPERTIES.tags,
         },
         required: ['title', 'inspiration'],
       },
@@ -881,6 +893,30 @@ export function toolDefinitions(store, titles = null) {
         return { ok: true, markdown: lines.join('\n') }
       },
     },
+    {
+      name: TOOL_NAMES.deleteTask,
+      description: '删除一个甘特图任务及其全部子任务（永久，无法恢复）。必须传 id；只在用户明确要求删除时使用。关联知识条目只解绑、不删除；删除会在父任务轨迹里留一条记录。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          id: { type: 'string', description: '要删除的任务：内部 id、点号 id 或编号（如 1.1.1）。' },
+        },
+        required: ['id'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
+          required: ['ok', 'message'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message }],
+      },
+      async execute(args, exec) {
+        return deleteTask(store, args, exec)
+      },
+    },
   ]
 }
 
@@ -891,9 +927,10 @@ export function toolDefinitions(store, titles = null) {
  * @param {{ get?: (name: string) => unknown, effect?: (fn: () => () => void, hint?: string) => unknown }} ctx
  * @param {GanttStore} store
  * @param {import('./session-titles.js').SessionTitles | null} [titles]
+ * @param {import('./model-usage.js').ModelUsageScanner} [modelUsage]
  * @returns {void}
  */
-export function registerTools(ctx, store, titles = null) {
+export function registerTools(ctx, store, titles = null, modelUsage = undefined) {
   const tools = /** @type {{ register?: (definition: GanttTool) => () => void } | undefined} */ (
     typeof ctx.get === 'function' ? ctx.get('tools') : undefined
   )
@@ -902,7 +939,7 @@ export function registerTools(ctx, store, titles = null) {
   // service as the receiver instead of detaching the method.
   const register = tools.register.bind(tools)
   /** @type {Array<() => void>} */
-  const disposers = toolDefinitions(store, titles).map(definition => register(definition))
+  const disposers = toolDefinitions(store, titles, modelUsage).map(definition => register(definition))
   if (typeof ctx.effect === 'function') {
     ctx.effect(() => () => {
       for (const dispose of disposers) dispose()

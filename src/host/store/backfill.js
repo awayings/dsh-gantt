@@ -164,6 +164,19 @@ export function countDrilldownChildren(markdown) {
  */
 export function usageFromCall(call, focused) {
   if (call.name === 'gantt_context') {
+    const view = typeof call.args.view === 'string' ? call.args.view.trim() : ''
+    if (view !== '') {
+      if (!call.ok) return { entry: null, focused }
+      return {
+        entry: {
+          kind: 'context',
+          tool: call.name,
+          result: view,
+          meta: { mode: view, chars: call.text.length, backfilled: true },
+        },
+        focused,
+      }
+    }
     if (typeof call.args.id === 'string' && call.args.id.trim() !== '') {
       if (!call.ok) {
         return {
