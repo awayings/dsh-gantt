@@ -310,8 +310,9 @@ Both scripts are idempotent: they take the token from `GANTT_TOKEN_FILE` on the
 host (default `.tmp/gantt-mcp.token`, written once from the Secret; never in the
 repository), push it to the client over SSH stdin, and compare it by SHA-256 so
 an unchanged token is not rewritten. Then they register the server at user scope
-and prove the connection with one real tool call. `--check` verifies without
-changing anything.
+and prove the connection with one real tool call. `--check` skips the client
+registration but still runs that proof call, so it refreshes the worker's
+registry description (name, endpoint and dispatch are not touched).
 
 They also install the worker skill shipped in [worker-flow.md](worker-flow.md):
 the Codex script replaces a delimited block in `~/.codex/AGENTS.md` from
