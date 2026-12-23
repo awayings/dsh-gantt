@@ -75,7 +75,7 @@ It then proves the wiring with one model call (`list_ready_tasks`,
 `get_task_context`, `register_agent`). The same run installs
 [AGENTS.md.snippet](../deploy/worker/AGENTS.md.snippet) into `~/.codex/AGENTS.md`
 between the `<!-- gantt-mcp:begin -->` / `<!-- gantt-mcp:end -->` markers,
-substituting the worker name `codex-http` for `<gantt-agent-name>` (override with
+substituting the worker name `mac` for `<gantt-agent-name>` (override with
 `GANTT_AGENT_NAME`); a re-run replaces the block in place and leaves the rest of
 the file untouched.
 
@@ -95,7 +95,7 @@ explicitly (`--allowedTools=mcp__gantt__list_ready_tasks`). The script finishes
 with `claude mcp get gantt` showing `Connected` plus one real tool run, and it
 writes [SKILL.md](../deploy/worker/SKILL.md) to
 `~/.claude/skills/gantt-worker/SKILL.md` with the worker name
-`claude-code-http` substituted for `<gantt-agent-name>` (override with
+`k3s-node` substituted for `<gantt-agent-name>` (override with
 `GANTT_AGENT_NAME`).
 
 ## Keeping the client copies in sync

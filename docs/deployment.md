@@ -317,8 +317,8 @@ They also install the worker skill shipped in [worker-flow.md](worker-flow.md):
 the Codex script replaces a delimited block in `~/.codex/AGENTS.md` from
 `deploy/worker/AGENTS.md.snippet`, and the Claude Code script writes
 `~/.claude/skills/gantt-worker/SKILL.md` from `deploy/worker/SKILL.md`, each
-substituting the worker name (`GANTT_AGENT_NAME`, default `codex-http` /
-`claude-code-http`). Re-running only replaces the managed block.
+substituting the worker name (`GANTT_AGENT_NAME`, default `mac` /
+`k3s-node`). Re-running only replaces the managed block.
 
 Unlike the rest of `docs/`, both templates are written in Chinese: they are
 operating instructions the worker model reads, and the humans who run those
