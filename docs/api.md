@@ -1449,7 +1449,7 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
 
 ## Assistant tools
 
-The host registers sixteen model-facing tools on the DSH tools service. This page
+The host registers seventeen model-facing tools on the DSH tools service. This page
 is the HTTP JSON API reference; the tool inventory, arguments, returns, prompt
 context, and closed-loop workflows live in the standalone
 [Assistant tools reference](tools.md).

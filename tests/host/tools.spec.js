@@ -41,10 +41,11 @@ function focusTask() {
 }
 
 describe('gantt assistant tools', () => {
-  it('defines the nine model-facing tools with output schemas', () => {
+  it('defines the ten model-facing tools with output schemas', () => {
     const tools = toolDefinitions(store)
     expect(tools.map(entry => entry.name)).toEqual([
-      TOOL_NAMES.context, TOOL_NAMES.search, TOOL_NAMES.decompose, TOOL_NAMES.update, TOOL_NAMES.track, TOOL_NAMES.createTask,
+      TOOL_NAMES.context, TOOL_NAMES.search, TOOL_NAMES.decompose, TOOL_NAMES.update,
+      TOOL_NAMES.batch, TOOL_NAMES.track, TOOL_NAMES.createTask,
       TOOL_NAMES.capture, TOOL_NAMES.suggestLanding, TOOL_NAMES.deleteTask,
     ])
     for (const entry of tools) {
@@ -312,10 +313,10 @@ describe('gantt assistant tools', () => {
       effect,
     }
     registerTools(ctx, store)
-    expect(registered).toHaveLength(9)
+    expect(registered).toHaveLength(10)
     const disposer = /** @type {() => void} */ (effect.mock.calls[0][0]())
     disposer()
-    expect(dispose).toHaveBeenCalledTimes(9)
+    expect(dispose).toHaveBeenCalledTimes(10)
   })
 
   it('keeps the tools service as the receiver of register', () => {
@@ -331,8 +332,8 @@ describe('gantt assistant tools', () => {
       },
     }
     registerTools({ get: name => (name === 'tools' ? service : undefined) }, store)
-    expect(service.seen).toBe(9)
-    expect(registered).toHaveLength(9)
+    expect(service.seen).toBe(10)
+    expect(registered).toHaveLength(10)
   })
 
   it('registers without an effect seam and no-ops without a usable tools service', () => {
@@ -340,7 +341,7 @@ describe('gantt assistant tools', () => {
     const registered = []
     const tools = { register: (definition) => { registered.push(definition); return () => {} } }
     registerTools({ get: name => (name === 'tools' ? tools : undefined) }, store)
-    expect(registered).toHaveLength(9)
+    expect(registered).toHaveLength(10)
     registerTools({}, store)
     registerTools({ get: () => undefined }, store)
     registerTools({ get: () => ({}) }, store)

@@ -56,6 +56,7 @@ describe('plugin entry', () => {
       TOOL_NAMES.search,
       TOOL_NAMES.decompose,
       TOOL_NAMES.update,
+      TOOL_NAMES.batch,
       TOOL_NAMES.track,
       TOOL_NAMES.createTask,
       TOOL_NAMES.capture,

@@ -171,7 +171,7 @@ describe('task protocol section', () => {
     expect(PROTOCOL_SECTION).toContain('## 甘特图任务协议')
     expect(PROTOCOL_SECTION).toContain('必须以一次甘特写工具调用落账')
     expect(PROTOCOL_SECTION).toContain('不能只回文字结束')
-    for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task', 'gantt_capture']) {
+    for (const tool of ['gantt_track', 'gantt_update_task', 'gantt_decompose', 'gantt_create_task', 'gantt_capture', 'gantt_batch']) {
       expect(PROTOCOL_SECTION).toContain(tool)
     }
   })
@@ -190,7 +190,8 @@ describe('task protocol section', () => {
 
   it('keeps the closing status mapping', () => {
     expect(PROTOCOL_SECTION).toContain('设 `done`')
-    expect(PROTOCOL_SECTION).toContain('更新 `progress` 后用 `gantt_decompose` 拆剩余')
+    expect(PROTOCOL_SECTION).toContain('`gantt_decompose` 拆剩余')
+    expect(PROTOCOL_SECTION).toContain('父级进度/状态自动汇总')
     expect(PROTOCOL_SECTION).toContain('`blocked`')
     expect(PROTOCOL_SECTION).toContain('blockedReason')
     expect(PROTOCOL_SECTION).toContain('`waiting`')

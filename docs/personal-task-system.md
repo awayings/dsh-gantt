@@ -545,7 +545,7 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-sixteen assistant tools to the host; a conversation model reads the focused task
+seventeen assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
 results, and captured ideas straight into the tree.
 
@@ -701,7 +701,7 @@ user's words into a located task and a delegated execution, nothing else.
   protocol is the entire system prompt; the host task-protocol section never
   binds these sessions, and the dispatcher keeps each round lean by pulling the
   tree through `gantt_context` instead of carrying injected context.
-- **Tools.** The host's nine task tools, the knowledge quartet, the plan tool, the delegation
+- **Tools.** The host's ten task tools, the knowledge quartet, the plan tool, the delegation
   pair, `web_search`/`web_fetch`, and one local executor tool
   (`gantt_execute`). There is no shell, filesystem, or editing surface: the
   dispatcher never executes.

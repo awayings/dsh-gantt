@@ -98,6 +98,7 @@ export class GanttStore {
   constructor(file = resolveDatabasePath()) {
     this.file = file
     this.db = openDatabase(file)
+    this._savepointSeq = 0
     this.migrate()
   }
   /** Upgrade an older database in one transaction: add columns, index, version, backfill. */
@@ -114,6 +115,22 @@ export class GanttStore {
   }
   /** @template T @param {() => T} fn @returns {T} */
   transaction(fn) {
+    if (this.db.isTransaction) {
+      const savepoint = `gantt_savepoint_${++this._savepointSeq}`
+      this.db.exec(`SAVEPOINT ${savepoint}`)
+      try {
+        const result = fn()
+        this.db.exec(`RELEASE ${savepoint}`)
+        return result
+      } catch (error) {
+        try {
+          this.db.exec(`ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`)
+        } catch {
+          // keep the original error
+        }
+        throw error
+      }
+    }
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const result = fn()

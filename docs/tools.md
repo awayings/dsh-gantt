@@ -1,6 +1,6 @@
 # Assistant tools
 
-The host registers **sixteen** model-facing tools on the DSH **tools service**
+The host registers **seventeen** model-facing tools on the DSH **tools service**
 for every conversation. The tools are global in the same sense as the task
 tree: one shared SQLite store, with the conversation's focus read per
 conversation. The plugin never calls an LLM itself; the normal DSH model
@@ -20,7 +20,7 @@ registration only; whether a schema is eager is profile configuration.
 
 ## Inventory
 
-Registration order is the order below: the nine task-tree tools, then the
+Registration order is the order below: the ten task-tree tools, then the
 knowledge quartet, then the plan tool, then the delegation pair.
 
 | # | Tool | Group | Mode |
@@ -29,20 +29,21 @@ knowledge quartet, then the plan tool, then the delegation pair.
 | 2 | `gantt_search` | task tree | read |
 | 3 | `gantt_decompose` | task tree | write |
 | 4 | `gantt_update_task` | task tree | write |
-| 5 | `gantt_track` | task tree | write (trajectory only) |
-| 6 | `gantt_create_task` | task tree | write |
-| 7 | `gantt_capture` | task tree | write |
-| 8 | `gantt_suggest_landing` | task tree | read |
-| 9 | `gantt_delete_task` | task tree | write (destructive) |
-| 10 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
-| 11 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
-| 12 | `gantt_knowledge_query` | knowledge | read |
-| 13 | `gantt_knowledge_delete` | knowledge | write (destructive) |
-| 14 | `gantt_plan` | plan | write |
-| 15 | `gantt_agents` | delegation | read |
-| 16 | `gantt_delegate` | delegation | write (launch) |
+| 5 | `gantt_batch` | task tree | write (atomic multi-write) |
+| 6 | `gantt_track` | task tree | write (trajectory only) |
+| 7 | `gantt_create_task` | task tree | write |
+| 8 | `gantt_capture` | task tree | write |
+| 9 | `gantt_suggest_landing` | task tree | read |
+| 10 | `gantt_delete_task` | task tree | write (destructive) |
+| 11 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
+| 12 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
+| 13 | `gantt_knowledge_query` | knowledge | read |
+| 14 | `gantt_knowledge_delete` | knowledge | write (destructive) |
+| 15 | `gantt_plan` | plan | write |
+| 16 | `gantt_agents` | delegation | read |
+| 17 | `gantt_delegate` | delegation | write (launch) |
 
-Four nearby surfaces are **not** part of these sixteen:
+Four nearby surfaces are **not** part of these seventeen:
 
 - `gantt_execute` is the DSH subagent plugin's alias configured inside the
   `gantt-long-run` preset (`toolName: gantt_execute`); the Gantt plugin does not
@@ -174,6 +175,7 @@ Create a committed task.
 | `title` | yes | 1–200 characters |
 | `doneWhen` | no | Verifiable completion standard |
 | `description` | no | Optional note |
+| `summary` | no | Creation rationale; recorded as the trajectory event detail when given |
 | `status` | no | Default `todo`; one of the status vocabulary values |
 | `progress` | no | 0–100; defaults from the status when omitted |
 | `blockedReason` | no | Required when `status` is `blocked`, at most 500 characters |
@@ -199,6 +201,7 @@ Capture one unshaped idea as a new child of a container.
 | `title` | yes | 1–200 characters |
 | `inspiration` | yes | The words that sparked the idea, kept verbatim |
 | `description` | no | Optional note |
+| `summary` | no | Extra event detail for the trajectory |
 | `category` | no | Optional category |
 | `lane`, `dep`, `landing`, `estimate` | no | Optional metadata strings |
 | `links`, `tags` | no | Optional metadata arrays, at most 20 entries each |
@@ -233,7 +236,8 @@ Create children under one task in one atomic transaction.
 Returns `{ ok: true, message: string }` listing the created children with their
 labels and `doneWhen`. It records a `decompose` event on the parent and a
 `create` event on each child. Nesting depth is unlimited; the parent must
-already exist.
+already exist. The parent's status, progress, and dates roll up from its
+children; do not hand-update those derived fields after decomposing.
 
 ### `gantt_update_task`
 
@@ -260,6 +264,38 @@ progress. A transition into `done` records `complete`; other changes record
 `update`. Marking `blocked` needs `blockedReason` in the same call.
 
 `moveTo` is the landing-correction path.
+
+When a task has children, `status`, `progress`, `startDate`, and `endDate` are
+derived from those children at read time. Updating those fields on the parent
+does not change what the tree shows; update the child task instead. The
+parent's own event detail can still be recorded with `summary`.
+
+### `gantt_batch`
+
+Run several task-tree writes in one atomic call.
+
+| Parameter | Required | Meaning |
+| --- | --- | --- |
+| `operations` | yes | 1–20 operation objects, executed in order |
+| `operations[].op` | yes | One of `update`, `create`, `decompose`, `track`, `capture` |
+| `operations[].<field>` | no | The same fields as the matching single-task tool, placed directly on the operation; required fields are validated by that handler |
+
+Returns one `{ ok: true, message: string }` that lists each operation's result.
+All operations run inside one SQLite transaction: if any operation fails, its
+error is returned with the failing index and every earlier write and telemetry
+row from the batch is rolled back. An operation's `op` selects the handler, so
+`update` accepts the `gantt_update_task` fields, `create` the
+`gantt_create_task` fields, and so on; `moveTo`, `planDate`, and `children`
+belong directly on the operation that uses them. Unknown or invalid operations
+are rejected before any write.
+
+Use the batch when one round has several independent writes (child progress
+updates, a sibling create, a decompose, or a trajectory-only track). It is not
+a replacement for reads: use `gantt_context` / `gantt_search` for that.
+Deletion is deliberately excluded; keep it on `gantt_delete_task` where the
+destructive action stays explicit. A task created inside the batch gets its
+label only in the batch result, so a later operation in the same batch cannot
+address that new task by its generated label.
 
 ### `gantt_delete_task`
 
@@ -441,7 +477,7 @@ the worker's report and does not poll.
 Closed here means the supported lifecycle has no dangling tool result: every
 write returns a label accepted by the next read or write, and every read that
 the protocol depends on has a concrete follow-up. It does not mean these
-sixteen tools mirror every HTTP or MCP operation — the boundary is listed
+seventeen tools mirror every HTTP or MCP operation — the boundary is listed
 below.
 
 ### New work with no focus
@@ -468,8 +504,8 @@ can be written without a probe. A non-decisive result's candidates include the
 exact explicit shape to use; do not make a second blind attempt. An ordinary
 answer that does not touch the tree needs no landing call.
 
-The new task's returned label feeds `gantt_update_task`, `gantt_decompose`, or
-`gantt_delegate`. If the conversation should now carry focus context, the
+The new task's returned label feeds `gantt_update_task`, `gantt_decompose`,
+`gantt_batch`, or `gantt_delegate`. If the conversation should now carry focus context, the
 right-rail tab or the focus route must set focus; no tool on this surface sets it
 as a side effect.
 
@@ -488,6 +524,7 @@ exactly one closing write:
   gantt_decompose     split into children
   gantt_create_task   add a sibling
   gantt_capture       park an idea
+  gantt_batch         several of the above in one atomic call
   gantt_delete_task   remove a task the user asked to delete
   gantt_track         record the round without a tree write
 ```
@@ -501,12 +538,16 @@ on `gantt_capture` creates a child of the focused task; omitting it on
 round with no tree write. Closing with a tree write also records provenance;
 the same round must not end with only prose.
 
+When a round has more than one write, use one `gantt_batch` rather than several
+single-call writes. Its operations are sequential and atomic, and the returned
+message carries each operation's label; see [`gantt_batch`](#gantt_batch).
+
 ### Completion, blockage, waiting, correction
 
 | Outcome | Tool call | Recorded result |
 | --- | --- | --- |
 | Done | `gantt_update_task { id, status: "done", summary: "<evidence and verification>" }` | `complete` |
-| Partly done | `gantt_update_task { id, progress }`, then `gantt_decompose` for what remains | `update`, then `decompose` |
+| Partly done | `gantt_decompose { id, summary, children }` for what remains | `decompose`; the parent's status and progress roll up from the children |
 | Blocked | `gantt_update_task { id, status: "blocked", blockedReason, summary }` | `update`; the reason is required now and persists while blocked |
 | Waiting for verification/time | `gantt_update_task { id, status: "waiting", summary }` | `update` |
 | Wrong landing | `gantt_update_task { id, moveTo: "<new parent>", summary }` | `update` plus the move telemetry |
@@ -575,7 +616,7 @@ blocked/cancelled because the landing was wrong becomes a new landing
 candidate, not a reason to re-delegate blindly.
 
 The local alternative is the `gantt-long-run` preset's `gantt_execute`, which
-starts a standard-mode subagent. It is outside the sixteen-tool registration
+starts a standard-mode subagent. It is outside the seventeen-tool registration
 and has its own completion return path; it is listed here so the two dispatch
 paths are not confused. See [long-run-persona.md](long-run-persona.md).
 
@@ -591,7 +632,7 @@ API or of the MCP worker surface:
 | Register/list agents, report a worker completion | HTTP agent routes and MCP tools; `gantt_agents` only lists |
 | Review pending knowledge suggestions (accept/discard) | Gantt page **Pending knowledge** dialog and the three `/api/gantt/knowledge/suggestions` routes; no assistant tool accepts or discards a suggestion |
 | Register a remote worker or expose the external worker surface | gantt MCP server (thirteen tools) |
-| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these sixteen |
+| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these seventeen |
 
 Those boundaries are why the HTTP API still exists alongside the assistant
 tools. If a flow needs one of those capabilities, the model should use the

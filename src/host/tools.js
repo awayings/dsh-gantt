@@ -8,11 +8,13 @@
 
 import { createHash } from 'node:crypto'
 import { GanttError } from './errors.js'
-import { LINK_TYPES, flattenTree } from './tree.js'
+import { flattenTree } from './tree.js'
 import { suggestLanding } from './tree/classify.js'
 import { STATUS_LABELS } from './tree/chain.js'
 import { currentTurn, noteClassification, noteResolution, noteUsage, sessionIdOf } from './telemetry.js'
 import { SEARCH_TOOL_NAME, createSearchTool } from './tool-search.js'
+import { BATCH_OPERATION_PROPERTIES, runBatch } from './tool-batch.js'
+import { CHILD_PROPERTIES, DATE_PROPERTIES, METADATA_PROPERTIES } from './tool-properties.js'
 import {
   contextMarkdown,
   landingAdviceLines,
@@ -38,43 +40,13 @@ export const TOOL_NAMES = {
   context: 'gantt_context',
   decompose: 'gantt_decompose',
   update: 'gantt_update_task',
+  batch: 'gantt_batch',
   track: 'gantt_track',
   createTask: 'gantt_create_task',
   capture: 'gantt_capture',
   suggestLanding: 'gantt_suggest_landing',
   deleteTask: 'gantt_delete_task',
   search: SEARCH_TOOL_NAME,
-}
-
-/** Date parameters shared by the task create/update/decompose schemas. */
-const DATE_PROPERTIES = {
-  startDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
-  endDate: { type: 'string', description: '可选，YYYY-MM-DD。' },
-}
-
-/** Full task metadata parameters shared by the task tool schemas. */
-const METADATA_PROPERTIES = {
-  lane: { type: 'string', description: '可选，泳道。' },
-  dep: { type: 'string', description: '可选，依赖（通常为 node:... 或任务编号）。' },
-  landing: { type: 'string', description: '可选，落点。' },
-  estimate: { type: 'string', description: '可选，预计耗时，如 30min。' },
-  category: { type: 'string', description: '可选，A/B 类或自定义分类。' },
-  inspiration: { type: 'string', description: '可选，灵感来源。' },
-  links: {
-    type: 'array',
-    description: '可选，链接数组，最多 20 条；传空数组清空。',
-    items: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        type: { type: 'string', enum: [...LINK_TYPES], description: '链接类型。' },
-        ref: { type: 'string', description: '链接目标。' },
-        label: { type: 'string', description: '可选，显示名。' },
-      },
-      required: ['type', 'ref'],
-    },
-  },
-  tags: { type: 'array', items: { type: 'string' }, description: '可选，标签数组，最多 20 个；传空数组清空。' },
 }
 
 /** Digest of the last context a conversation read, keyed by session id. An
@@ -430,7 +402,7 @@ function capture(store, args, exec) {
     containerId = /** @type {string} */ (decision.attachId)
   }
   const container = /** @type {any} */ (store.getNode(containerId))
-  const origin = originOf(exec)
+  const origin = originOf(exec, args.summary)
   // The verbatim words are the idea-tier marker — the Inspiration label and
   // the unshaped row both key on them — so a capture without them is not a
   // capture: the row would look like an ordinary task forever.
@@ -488,7 +460,7 @@ function capture(store, args, exec) {
 function createTask(store, args, exec) {
   const title = typeof args.title === 'string' ? args.title.trim() : ''
   if (title === '') throw new GanttError('title is required')
-  const origin = originOf(exec)
+  const origin = originOf(exec, args.summary)
   const fields = {
     title: args.title,
     doneWhen: args.doneWhen,
@@ -683,7 +655,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     createSearchTool(store),
     {
       name: TOOL_NAMES.decompose,
-      description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），单次最多 100 个，层级不设上限。写入会自动记录本会话 id 与轮次索引。',
+      description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），单次最多 100 个，层级不设上限。拆解后父任务的状态、进度、起止日期由子任务自动汇总，不要手改父进度。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -697,16 +669,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
             items: {
               type: 'object',
               additionalProperties: false,
-              properties: {
-                title: { type: 'string', description: '子任务标题。' },
-                doneWhen: { type: 'string', description: '可验证的完成标准：做完了吗？怎么证明？' },
-                description: { type: 'string', description: '可选，子任务描述（纯文本或 markdown，最多 4000 字符）。' },
-                progress: { type: 'integer', description: '可选，0–100 的进度。' },
-                ...DATE_PROPERTIES,
-                ...METADATA_PROPERTIES,
-                status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；status 为 blocked 时必须同时给出 blockedReason。' },
-                blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）。' },
-              },
+              properties: CHILD_PROPERTIES,
               required: ['title', 'doneWhen'],
             },
           },
@@ -728,7 +691,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.update,
-      description: '更新一个甘特图任务的状态、进度、标题、描述、完成标准、起止日期或完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。',
+      description: '更新一个甘特图任务的状态、进度、标题、描述、完成标准、起止日期或完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。有子任务的任务，状态、进度与起止日期由子任务自动汇总；不要用本工具手改这些父级派生字段。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -761,6 +724,39 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
       },
     },
     {
+      name: TOOL_NAMES.batch,
+      description: '一次提交多条任务树写入，按 operations 顺序执行；任一失败整批回滚。每条用 op 指定 update/create/decompose/track/capture，字段与对应的 gantt_* 工具一致（moveTo、planDate、children 等直接放在该条上）。同一轮有多条写时优先用它减少往返；单次 1–20 条，删除仍用 gantt_delete_task。新任务的编号在本批返回后才能引用，不能在同一批里继续用；父任务状态、进度与起止日期由子任务自动汇总，不要手改。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          operations: {
+            type: 'array',
+            description: '1–20 条写操作，按顺序执行；每条 op 必填，其余字段同对应工具。',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: BATCH_OPERATION_PROPERTIES,
+              required: ['op'],
+            },
+          },
+        },
+        required: ['operations'],
+      },
+      output: {
+        schema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
+          required: ['ok', 'message'],
+        },
+        render: (_args, value) => [{ type: 'text', text: value.message }],
+      },
+      async execute(args, exec) {
+        return runBatch(store, args, exec, { update: updateTask, create: createTask, decompose, track, capture })
+      },
+    },
+    {
       name: TOOL_NAMES.track,
       description: '记录本轮到甘特图任务的轨迹关联：本轮没有任务树写入时用它收尾。不传 id 时默认使用本会话的聚焦任务；无聚焦时按 summary 内容在全树里找最贴合的任务，拿不准会回候选清单，下一轮带 id 重调。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
@@ -787,7 +783,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.createTask,
-      description: '创建一个任务并写入任务树，落点三选一：传 parent=容器 → 作为其末位子任务；传 id=参照任务 → 在其同级末尾追加（编号取固定槽位，已有同级编号不变）；两者都不传且本会话有聚焦 → 聚焦任务的同级。无聚焦且不传时由插件按标题在全树判定落点：判定唯一会直接写入并说明理由，拿不准会拒绝写入并回 ≤3 个候选，下一轮带 parent/id 重调。至少给出 title，建议同时给出可验证的 doneWhen。status 为 blocked 时必须同时给出 blockedReason。写入会自动记录本会话 id 与轮次索引。',
+      description: '创建一个任务并写入任务树，落点三选一：传 parent=容器 → 作为其末位子任务；传 id=参照任务 → 在其同级末尾追加（编号取固定槽位，已有同级编号不变）；两者都不传且本会话有聚焦 → 聚焦任务的同级。无聚焦且不传时由插件按标题在全树判定落点：判定唯一会直接写入并说明理由，拿不准会拒绝写入并回 ≤3 个候选，下一轮带 parent/id 重调。至少给出 title，建议同时给出可验证的 doneWhen。status 为 blocked 时必须同时给出 blockedReason。summary 可写创建缘由。写入会自动记录本会话 id 与轮次索引。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -797,6 +793,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
           title: { type: 'string', description: '新同级任务的标题。' },
           doneWhen: { type: 'string', description: '可选，可验证的完成标准：做完了吗？怎么证明？' },
           description: { type: 'string', description: '可选，说明或备注。' },
+          summary: { type: 'string', description: '可选，创建缘由或本轮进展说明（写入任务轨迹）。' },
           progress: { type: 'integer', description: '可选，0–100 的进度。' },
           status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；blocked 需要同时给 blockedReason。' },
           blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）。' },
@@ -820,7 +817,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.capture,
-      description: '把一条未定型的灵感捕捉进任务树：在 id 所指的支线或任务下创建子任务，不写完成标准、不排期（日期为占位），灵感原话放进 inspiration 字段，之后由人挑时间定型。与 gantt_create_task 的分工：create_task 是已定型任务（建议带 doneWhen），capture 是先落账后定型。不传 id 时默认捕捉到本会话聚焦任务之下；无聚焦时由插件按标题判定容器，拿不准会回候选清单，下一轮带 id 重调。',
+      description: '把一条未定型的灵感捕捉进任务树：在 id 所指的支线或任务下创建子任务，不写完成标准、不排期（日期为占位），灵感原话放进 inspiration 字段，之后由人挑时间定型。与 gantt_create_task 的分工：create_task 是已定型任务（建议带 doneWhen），capture 是先落账后定型。不传 id 时默认捕捉到本会话聚焦任务之下；无聚焦时由插件按标题判定容器，拿不准会回候选清单，下一轮带 id 重调。summary 可写补充说明。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -829,6 +826,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
           title: { type: 'string', description: '一句话标题。' },
           inspiration: { type: 'string', description: '灵感原话或来源，尽量原样保留；必填，它是灵感池与未定型标记的依据。' },
           description: { type: 'string', description: '可选，补充说明（最多 4000 字符）。' },
+          summary: { type: 'string', description: '可选，补充轨迹说明（写入任务轨迹）。' },
           category: { type: 'string', description: '可选，类别。' },
           lane: { type: 'string', description: '可选，泳道。' },
           dep: { type: 'string', description: '可选，依赖（通常为 node:... 或任务编号）。' },
