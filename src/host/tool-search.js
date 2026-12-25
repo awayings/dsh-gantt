@@ -1,4 +1,4 @@
-// The eighth assistant tool, `gantt_search`: one read-only entry point for
+// The task-tree search tool, `gantt_search`: one read-only entry point for
 // whole-tree keyword lookup and task-day completion-window recall, so a
 // conversation can answer "what did we finish yesterday/today" or find a
 // remembered concept without walking every branch or opening SQLite.
@@ -211,16 +211,16 @@ async function runSearch(store, input, exec) {
 export function createSearchTool(store) {
   return {
     name: SEARCH_TOOL_NAME,
-    description: '检索甘特任务（只读）：按关键词在全树匹配标题、描述、完成标准（含已完成与已废弃，跨支线跨层级），和/或按完成时间窗（YYYY-MM-DD 闭区间，按任务日时区换算）查询完成记录。同一任务窗口内多次完成会去重为最新一次并附窗口内完成次数，结果带完成时间、完成证据、祖先链路、会话与轮次。查「今天/昨天完成了哪些任务」传 completedSince/completedUntil；q 与完成时间窗至少给一个，同时给时取交集。拿到点号后再聚焦或下钻查看。',
+    description: '检索甘特任务（只读）：按关键词在全树匹配标题、描述与完成标准（跨支线、跨层级、含已完成与已废弃），和/或按完成时间窗（YYYY-MM-DD 闭区间，按任务日时区）查询完成记录。同一任务窗口内多次完成去重为最新一次并附窗口内完成次数，结果带完成时间、完成证据、祖先链路、会话与轮次。q 与完成时间窗至少给一个，同时给时取交集；查「今天/昨天完成了哪些任务」传 completedSince/completedUntil。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
-        q: { type: 'string', description: '可选，关键词（trim 后 1–200 字）：大小写不敏感子串匹配标题、描述、完成标准；未给完成时间窗时必填。' },
-        completedSince: { type: 'string', description: '可选，完成时间窗起点 YYYY-MM-DD（含当天，按任务日时区）；无 q 时与 completedUntil 至少给一个。' },
+        q: { type: 'string', description: '可选，关键词（1–200 字符），大小写不敏感匹配标题、描述、完成标准；未给完成时间窗时必填。' },
+        completedSince: { type: 'string', description: '可选，完成时间窗起点 YYYY-MM-DD（含当天，按任务日时区）；与 completedUntil 至少给一个。' },
         completedUntil: { type: 'string', description: '可选，完成时间窗终点 YYYY-MM-DD（含当天，按任务日时区）；与起点跨度上限 366 天。' },
         status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，按任务当前状态过滤。' },
-        limit: { type: 'integer', minimum: 1, maximum: 100, description: '可选，返回条数上限，默认 20。' },
+        limit: { type: 'integer', minimum: 1, maximum: 100, description: '可选，返回条数上限，1–100，默认 20。' },
       },
     },
     output: {

@@ -45,13 +45,14 @@ describe('assistant tool telemetry', () => {
     const { task } = focusTask()
     store.setFocus('tele-context', task.id)
     const context = tool(TOOL_NAMES.context)
+    const suggest = tool(TOOL_NAMES.suggestLanding)
     await context.execute({}, exec('tele-context', 3))
     await context.execute({}, exec('tele-context', 4))
     await context.execute({ full: true }, exec('tele-context', 5))
     await context.execute({ id: task.number }, exec('tele-context', 6))
     await expectReject(context.execute({ id: 'missing' }, exec('tele-context', 7)))
     await context.execute({}, exec('tele-overview', 8))
-    await context.execute({ for: `整理 ${task.title} 的格式` }, exec('tele-overview', 9))
+    await suggest.execute({ title: `整理 ${task.title} 的格式` }, exec('tele-overview', 9))
     await context.execute({}, {})
 
     const rows = usage()
@@ -73,12 +74,10 @@ describe('assistant tool telemetry', () => {
     const overview = rows.filter(row => row.session_id === 'tele-overview')
     expect(overview.map(row => [row.kind, row.result, row.tool])).toEqual([
       ['context', 'overview', 'gantt_context'],
-      ['classify', 'child', 'gantt_context'],
-      ['context', 'suggest', 'gantt_context'],
+      ['classify', 'child', 'gantt_suggest_landing'],
     ])
     expect(overview[0].meta).toMatchObject({ mode: 'overview', cached: false })
-    expect(overview[1].meta).toMatchObject({ purpose: 'context_for', queryTitle: `整理 ${task.title} 的格式` })
-    expect(overview[2].meta).toMatchObject({ mode: 'suggest' })
+    expect(overview[1].meta).toMatchObject({ purpose: 'suggest', queryTitle: `整理 ${task.title} 的格式` })
     expect(usage().some(row => row.session_id === '')).toBe(false)
   })
 
@@ -106,46 +105,44 @@ describe('assistant tool telemetry', () => {
 
   it('records explicit writes as resolutions and moveTo as a correction', async () => {
     const { track, node, task } = focusTask()
-    const trackTool = tool(TOOL_NAMES.track)
-    const create = tool(TOOL_NAMES.createTask)
-    const capture = tool(TOOL_NAMES.capture)
     const update = tool(TOOL_NAMES.update)
-    await trackTool.execute({ id: task.id, summary: 'tracked explicitly' }, exec('tele-writes', 2))
+    const create = tool(TOOL_NAMES.createTask)
+    await update.execute({ id: task.id, summary: 'tracked explicitly' }, exec('tele-writes', 2))
     await create.execute({ parent: task.id, title: 'Deep dive', doneWhen: 'Notes ready' }, exec('tele-writes', 3))
     await create.execute({ id: task.id, title: 'Sibling', doneWhen: 'Done' }, exec('tele-writes', 4))
     createRootSibling: {
       const root = store.create({ title: 'Another root', kind: 'track', ref: 'T2' })
       await create.execute({ id: root.id, title: 'Root sibling' }, exec('tele-writes', 5))
     }
-    await capture.execute({ id: track.id, title: 'Idea', inspiration: 'words' }, exec('tele-writes', 6))
+    await create.execute({ parent: track.id, title: 'Idea', inspiration: 'words' }, exec('tele-writes', 6))
     store.create({ title: 'Another area', kind: 'track', ref: 'T9' })
     await update.execute({ id: task.id, moveTo: 'T9' }, exec('tele-writes', 7))
 
     const rows = usage().filter(row => row.session_id === 'tele-writes')
     expect(rows.map(row => [row.kind, row.tool, row.result])).toEqual([
-      ['resolve', 'gantt_track', 'resolved'],
+      ['resolve', 'gantt_update_task', 'resolved'],
       ['resolve', 'gantt_create_task', 'resolved'],
       ['resolve', 'gantt_create_task', 'resolved'],
       ['resolve', 'gantt_create_task', 'resolved'],
-      ['resolve', 'gantt_capture', 'resolved'],
+      ['resolve', 'gantt_create_task', 'resolved'],
       ['correction', 'gantt_update_task', 'moved'],
     ])
     expect(rows[0].meta).toEqual({ purpose: 'track', attachId: task.id, targetId: task.id })
     expect(rows[1].meta).toEqual({ purpose: 'create', attachId: task.id, targetId: '' })
     expect(rows[2].meta).toEqual({ purpose: 'create', attachId: node.id, targetId: task.id })
     expect(rows[3].meta).toEqual({ purpose: 'create', attachId: '', targetId: `${rows[3].meta.targetId}` })
-    expect(rows[4].meta).toEqual({ purpose: 'capture', attachId: track.id, targetId: track.id })
+    expect(rows[4].meta).toEqual({ purpose: 'create', attachId: track.id, targetId: '' })
     expect(rows[5].meta).toMatchObject({ taskId: task.id, fromParentId: node.id })
     expect(rows[5].meta.toParentId).toEqual(expect.any(String))
   })
 
-  it('records classifier decisions for track, suggest, and create', async () => {
+  it('records classifier decisions for summary-only update, suggest, and create', async () => {
     const { task } = focusTask()
     const create = tool(TOOL_NAMES.createTask)
-    const trackTool = tool(TOOL_NAMES.track)
+    const update = tool(TOOL_NAMES.update)
     const suggest = tool(TOOL_NAMES.suggestLanding)
 
-    await trackTool.execute({ summary: `完成 ${task.title}` }, exec('tele-landing', 10))
+    await update.execute({ summary: `完成 ${task.title}` }, exec('tele-landing', 10))
     await suggest.execute({ title: `完成 ${task.title}` }, exec('tele-landing', 11))
     await expectReject(create.execute({ title: 'report data collect' }, exec('tele-landing', 12)))
     await expectReject(create.execute({ title: task.title }, exec('tele-landing', 13)))
@@ -166,13 +163,13 @@ describe('assistant tool telemetry', () => {
     expect(rows[4].createdTitle).toBe('Weekly report data pass')
   })
 
-  it('records classifier decisions for capture', async () => {
+  it('records classifier decisions for unshaped no-focus creates', async () => {
     const { task, node } = focusTask()
-    const capture = tool(TOOL_NAMES.capture)
-    await expectReject(capture.execute({ title: 'collect report', inspiration: 'W' }, exec('tele-capture', 20)))
-    await expectReject(capture.execute({ title: task.title, inspiration: 'W' }, exec('tele-capture', 21)))
+    const create = tool(TOOL_NAMES.createTask)
+    await expectReject(create.execute({ title: 'collect report', inspiration: 'W' }, exec('tele-create', 20)))
+    await expectReject(create.execute({ title: task.title, inspiration: 'W' }, exec('tele-create', 21)))
     store.create({ title: 'Collect data again', parentId: node.id })
-    await capture.execute({ title: 'Collect data table appendix', inspiration: '用户 11/23：数据表还要加一列' }, exec('tele-capture', 22))
+    await create.execute({ title: 'Collect data table appendix', inspiration: '用户 11/23：数据表还要加一列' }, exec('tele-create', 22))
 
     const rows = usage().filter(row => row.kind === 'classify').map(row => row.meta)
     expect(rows.map(meta => [meta.purpose, meta.decision, meta.decisive])).toEqual([
@@ -195,22 +192,21 @@ describe('assistant tool telemetry', () => {
     expect(row.kind).toBe('correction')
     expect(row.meta).toMatchObject({ taskId: root.id, fromParentId: '', toParentId: target.id })
   })
-  it('records empty-tree refusals for track, create, and capture', async () => {
-    const trackTool = tool(TOOL_NAMES.track)
+  it('records empty-tree refusals for summary-only update and create', async () => {
+    const update = tool(TOOL_NAMES.update)
     const create = tool(TOOL_NAMES.createTask)
-    const capture = tool(TOOL_NAMES.capture)
-    await expectReject(trackTool.execute({ summary: 'nothing' }, exec('tele-empty', 1)))
+    await expectReject(update.execute({ summary: 'nothing' }, exec('tele-empty', 1)))
     await expectReject(create.execute({ title: 'X' }, exec('tele-empty', 2)))
-    await expectReject(capture.execute({ title: 'X', inspiration: 'W' }, exec('tele-empty', 3)))
+    await expectReject(create.execute({ title: 'X', inspiration: 'W' }, exec('tele-empty', 3)))
     const rows = usage().filter(row => row.kind === 'classify')
     expect(rows.map(row => row.meta.decision)).toEqual(['empty', 'empty', 'empty'])
     expect(rows.map(row => row.result)).toEqual(['empty', 'empty', 'empty'])
   })
 
-  it('records ambiguous track refusals with candidates', async () => {
+  it('records ambiguous summary-only refusals with candidates', async () => {
     focusTask()
-    const trackTool = tool(TOOL_NAMES.track)
-    await expectReject(trackTool.execute({ summary: 'collect report 评审' }, exec('tele-track-refuse', 1)))
+    const update = tool(TOOL_NAMES.update)
+    await expectReject(update.execute({ summary: 'collect report 评审' }, exec('tele-track-refuse', 1)))
     const row = usage().find(entry => entry.session_id === 'tele-track-refuse')
     expect(row.meta).toMatchObject({ purpose: 'write', decision: 'ambiguous', decisive: false })
     expect(row.meta.candidates.length).toBeGreaterThanOrEqual(2)

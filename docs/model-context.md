@@ -25,7 +25,7 @@ and contributes tool schemas to the second:
 | Input | Where it lands in the request | Contribution from `dsh-gantt` |
 | --- | --- | --- |
 | System prompt sections | One `system/message` surface node, assembled by ascending `order` | `gantt:protocol`, order `700` — static text, no task data |
-| Tool schemas | `request/header.tools`, resolved per agent and model | Seventeen registered tools: the ten task-tree tools (`gantt_context`, `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_batch`, `gantt_track`, `gantt_create_task`, `gantt_capture`, `gantt_suggest_landing`, `gantt_delete_task`), the knowledge quartet (`gantt_knowledge_save`, `gantt_knowledge_suggest`, `gantt_knowledge_query`, `gantt_knowledge_delete`), the plan tool (`gantt_plan`), and the delegation pair (`gantt_agents`, `gantt_delegate`). A profile's toolbox layer may defer their schemas until fetched. |
+| Tool schemas | `request/header.tools`, resolved per agent and model | Fifteen registered tools: the eight task-tree tools (`gantt_context`, `gantt_search`, `gantt_suggest_landing`, `gantt_create_task`, `gantt_update_task`, `gantt_decompose`, `gantt_delete_task`, `gantt_batch`), the knowledge quartet (`gantt_knowledge_save`, `gantt_knowledge_suggest`, `gantt_knowledge_query`, `gantt_knowledge_delete`), the plan tool (`gantt_plan`), and the delegation pair (`gantt_agents`, `gantt_delegate`). A profile's toolbox layer may defer their schemas until fetched. |
 | Dynamic runtime context | A `user/message` snapshot with `source=runtime-context`, appended when its rendered text changes | `gantt:focus`, order `530` — focused ancestor chain, focus detail (including a `卡在 …` line when the task is blocked), recent trajectory; capped at 6000 code points with priority trimming; empty text when no focus |
 | Conversation history | All surface messages replayed from the append-only event log | `task_events` rows are not messages; the model reads them through the focus context and `gantt_context` |
 
@@ -56,7 +56,7 @@ turn starts
   │       (workbench Execute / Decompose / Send queue a user message here)
   │
   ├─ 2. tools.resolve()                   this agent x this model's tool set
-  │       incl. the gantt tools the profile exposes (seventeen registered; a
+  │       incl. the gantt tools the profile exposes (fifteen registered; a
   │       toolbox layer may defer their schemas)
   │
   ├─ 3. systemPrompt.assemble()           sections + contexts + variables
@@ -142,7 +142,7 @@ same renderers but takes an explicit task id and has no no-focus fallback. See
 ## Data flow of a Gantt write
 
 ```text
-model calls gantt_decompose / update / create / track / capture
+model calls gantt_update_task (with fields or summary only) / gantt_create_task / gantt_decompose / gantt_batch
         │
         ├─ resolve id (internal id, ref, or dotted number)
         ├─ store mutation in one transaction, with validation

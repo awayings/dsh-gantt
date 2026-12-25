@@ -72,7 +72,7 @@ share `/api/gantt/agents`; the connection service rejects duplicate paths).
 Routes that read a body require a JSON object; any other JSON value is rejected
 with `400`. `GET` routes and `seed` do
 not read a body. The focus routes and the assistant tools share one
-per-conversation focus; the work routes and `gantt_track` share one
+per-conversation focus; the work routes manage the
 task ⇄ dedicated-conversation mapping; the agent routes and the MCP transport
 share the `agents` table. The plugin itself never calls a model.
 
@@ -1449,7 +1449,7 @@ curl -s -X POST http://127.0.0.1:3080/api/gantt/plan/import \
 
 ## Assistant tools
 
-The host registers seventeen model-facing tools on the DSH tools service. This page
+The host registers fifteen model-facing tools on the DSH tools service. This page
 is the HTTP JSON API reference; the tool inventory, arguments, returns, prompt
 context, and closed-loop workflows live in the standalone
 [Assistant tools reference](tools.md).

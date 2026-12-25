@@ -1,10 +1,11 @@
-// Host-side assistant tools. A DSH conversation gets gantt_context,
-// gantt_search, gantt_decompose, gantt_update_task, gantt_track,
-// gantt_create_task, and gantt_capture on the host tools service, so the model
-// can read the chain the user focused in the sidebar panel and write track
-// associations, siblings, decomposition results, and captured ideas straight
-// into the task tree. The tools write through the store (no sandboxed file or
-// shell work), so they need no approval.
+// Host-side assistant tools. A DSH conversation gets the eight task-tree
+// tools — gantt_context, gantt_search, gantt_suggest_landing,
+// gantt_create_task, gantt_update_task, gantt_decompose, gantt_delete_task,
+// and gantt_batch — on the host tools service, so the model can read the
+// focused chain, shape new work or unshaped ideas, advance and correct tasks,
+// split them, delete them, batch independent writes, and record a round's
+// trajectory without a tree write. The tools write through the store (no
+// sandboxed file or shell work), so they need no approval.
 
 import { createHash } from 'node:crypto'
 import { GanttError } from './errors.js'
@@ -18,6 +19,7 @@ import { CHILD_PROPERTIES, DATE_PROPERTIES, METADATA_PROPERTIES } from './tool-p
 import {
   contextMarkdown,
   landingAdviceLines,
+  landingCandidateContextLines,
   landingCandidateLines,
   landingLabels,
   renderBriefView,
@@ -38,15 +40,13 @@ import {
 /** Model-facing tool names. */
 export const TOOL_NAMES = {
   context: 'gantt_context',
-  decompose: 'gantt_decompose',
-  update: 'gantt_update_task',
-  batch: 'gantt_batch',
-  track: 'gantt_track',
-  createTask: 'gantt_create_task',
-  capture: 'gantt_capture',
-  suggestLanding: 'gantt_suggest_landing',
-  deleteTask: 'gantt_delete_task',
   search: SEARCH_TOOL_NAME,
+  suggestLanding: 'gantt_suggest_landing',
+  createTask: 'gantt_create_task',
+  update: 'gantt_update_task',
+  decompose: 'gantt_decompose',
+  deleteTask: 'gantt_delete_task',
+  batch: 'gantt_batch',
 }
 
 /** Digest of the last context a conversation read, keyed by session id. An
@@ -139,13 +139,19 @@ function decompose(store, args, exec) {
  * @returns {{ ok: boolean, message: string }}
  */
 function updateTask(store, args, exec) {
+  const fields = [
+    'title', 'description', 'status', 'progress', 'doneWhen', 'blockedReason',
+    'startDate', 'endDate', 'lane', 'dep', 'landing', 'estimate', 'category', 'inspiration', 'links', 'tags',
+  ]
+  const hasUpdateField = fields.some(field => args[field] !== undefined) || args.moveTo !== undefined
+  // A summary-only call is the round-closing trajectory write; it never
+  // touches the task tree. Any task field enters the normal update path,
+  // where an explicit id is required.
+  if (!hasUpdateField) return track(store, args, exec)
   const id = resolveTaskId(store, args.id)
   /** @type {Record<string, unknown>} */
   const patch = {}
-  for (const field of [
-    'title', 'description', 'status', 'progress', 'doneWhen', 'blockedReason',
-    'startDate', 'endDate', 'lane', 'dep', 'landing', 'estimate', 'category', 'inspiration', 'links', 'tags',
-  ]) {
+  for (const field of fields) {
     if (args[field] !== undefined) patch[field] = args[field]
   }
   /** @type {string | null} */
@@ -260,7 +266,7 @@ function explicitTarget(store, args, exec) {
  * query.
  * @param {GanttStore} store
  * @param {any} args
- * @param {'track' | 'create' | 'capture'} purpose
+ * @param {'track' | 'create'} purpose
  * @returns {{ rows: LandingRow[], decision: LandingDecision | LandingEmpty }}
  */
 function landingDecisionOf(store, args, purpose) {
@@ -278,23 +284,29 @@ function landingDecisionOf(store, args, purpose) {
  * reference.
  * @param {GanttStore} store
  * @param {LandingDecision} decision
- * @param {'track' | 'create' | 'capture'} purpose
+ * @param {'track' | 'create'} purpose
  * @returns {never}
  */
 function landingRefusal(store, decision, purpose) {
   const labels = landingLabels(store)
   const head = decision.decision === 'reuse'
-    ? `树内已有 ${labels.labelOf(/** @type {string} */ (decision.attachId))} ${labels.titleOf(/** @type {string} */ (decision.attachId))} 覆盖此工作（${decision.reason}）：请直接 gantt_track 到它，或在标题里写出差异后重试。`
+    ? `树内已有 ${labels.labelOf(/** @type {string} */ (decision.attachId))} ${labels.titleOf(/** @type {string} */ (decision.attachId))} 覆盖此工作（${decision.reason}）：${
+      purpose === 'track'
+        ? `下一轮用 gantt_update_task 只传 summary 与 id=${labels.labelOf(/** @type {string} */ (decision.attachId))} 记录到它`
+        : '下一轮用 gantt_update_task 更新它'
+    }，或在标题里写出差异后重试。`
     : decision.decision === 'orphan'
       ? `全树没有覆盖此工作的节点（${decision.reason}）。可挂支线候选：`
       : `本轮落点无法唯一判定，未写入（${decision.reason}）。候选：`
   const lines = [head, ...landingCandidateLines(decision, labels)]
-  if (purpose !== 'track') {
+  if (purpose === 'track') {
     lines.push(decision.decision === 'orphan'
-      ? '下一轮带 parent/id 重调本工具（gantt_capture 传 id），或请用户在工作台定位后告知点号。'
-      : '下一轮带 parent/id 重调本工具（gantt_capture 传 id）。')
+      ? '下一轮用 gantt_update_task 只传 summary 与候选 id 记录到它；新工作改用 gantt_create_task 带 parent/id 落账。'
+      : '下一轮用 gantt_update_task 只传 summary 与候选 id 重调；新工作改用 gantt_create_task。')
   } else {
-    lines.push('下一轮带 id 重调 gantt_track；如属新工作，改用 gantt_create_task / gantt_capture 落地。')
+    lines.push(decision.decision === 'orphan'
+      ? '下一轮带 parent/id 重调 gantt_create_task，或请用户在工作台定位后告知点号。'
+      : '下一轮带 parent/id 重调 gantt_create_task。')
   }
   throw new GanttError(lines.join('\n'), decision.decision === 'reuse' ? 409 : 400)
 }
@@ -351,14 +363,16 @@ function track(store, args, exec) {
   let landed = null
   if (explicit === null) {
     const { decision } = landingDecisionOf(store, args, 'track')
-    noteClassification(store, exec, TOOL_NAMES.track, 'write', summary, decision)
-    if (decision.decision === 'empty') throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
+    noteClassification(store, exec, TOOL_NAMES.update, 'write', summary, decision)
+    if (decision.decision === 'empty') {
+      throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调 gantt_update_task（只传 summary 与 id），新工作用 gantt_create_task 落账。')
+    }
     if (!decision.decisive) landingRefusal(store, decision, 'track')
     landed = decision
     taskId = decision.scores.best.id
   }
   const event = store.recordTrack({ taskId, sessionId: sessionIdOf(exec), turn: currentTurn(exec), detail: summary })
-  if (explicit !== null) noteResolution(store, exec, TOOL_NAMES.track, 'track', taskId, taskId)
+  if (explicit !== null) noteResolution(store, exec, TOOL_NAMES.update, 'track', taskId, taskId)
   const task = /** @type {any} */ (store.getNode(event.taskId))
   const recorded = event.turn === null ? '轮次未知' : `第 ${event.turn} 轮`
   const reason = landed === null ? '' : `（按内容最贴合：${landed.reason}）`
@@ -366,92 +380,13 @@ function track(store, args, exec) {
 }
 
 /**
- * Capture an unshaped idea as a new child of the reference/focused task: no
- * completion standard, no schedule — just a title plus the words that sparked
- * it (required), kept verbatim in `inspiration`. Shaping (a doneWhen, real
- * dates) happens later, when the idea is picked up. Without a reference and a
- * focus, the landing classifier decides the container.
- * @param {GanttStore} store
- * @param {any} args
- * @param {any} exec
- * @returns {{ ok: boolean, message: string }}
- */
-function capture(store, args, exec) {
-  const title = typeof args.title === 'string' ? args.title.trim() : ''
-  const inspiration = typeof args.inspiration === 'string' ? args.inspiration.trim() : ''
-  if (inspiration === '') throw new GanttError('inspiration is required')
-  if (title === '') throw new GanttError('title is required')
-  const explicit = explicitTarget(store, args, exec)
-  /** @type {LandingDecision | null} */
-  let landed = null
-  /** @type {string} */
-  let containerId
-  if (explicit !== null) {
-    containerId = explicit
-  } else {
-    const { decision } = landingDecisionOf(store, args, 'capture')
-    if (decision.decision === 'empty') {
-      noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, decision)
-      throw new GanttError('任务树为空，无法判定落点；请先建支线，或带 id 重调。')
-    }
-    if (decision.decision === 'reuse' || !decision.decisive) {
-      noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, decision)
-      landingRefusal(store, decision, 'capture')
-    }
-    landed = decision
-    containerId = /** @type {string} */ (decision.attachId)
-  }
-  const container = /** @type {any} */ (store.getNode(containerId))
-  const origin = originOf(exec, args.summary)
-  // The verbatim words are the idea-tier marker — the Inspiration label and
-  // the unshaped row both key on them — so a capture without them is not a
-  // capture: the row would look like an ordinary task forever.
-  const created = /** @type {import('./tree.js').TaskNode} */ (store.create({
-    parentId: containerId,
-    title: args.title,
-    description: args.description,
-    inspiration,
-    category: args.category,
-    lane: args.lane,
-    dep: args.dep,
-    landing: args.landing,
-    estimate: args.estimate,
-    links: args.links,
-    tags: args.tags,
-    status: 'todo',
-  }))
-  // create() records no origin of its own; write the trajectory explicitly and
-  // leave a track event on the container so its workbench shows the capture.
-  store.recordOrigin(created.id, 'create', origin, landed === null
-    ? `在 ${taskLabel(container)} 下捕捉灵感`
-    : `落地判定 ${landed.decision}：${landed.reason}`)
-  if (origin !== undefined) {
-    store.recordTrack({
-      taskId: containerId,
-      sessionId: origin.sessionId,
-      turn: origin.turn,
-      detail: `captured idea ${taskLabel(created)} ${created.title}`,
-    })
-  }
-  if (landed !== null) {
-    noteClassification(store, exec, TOOL_NAMES.capture, 'write', title, landed, { createdTaskId: created.id, createdTitle: created.title })
-  } else {
-    noteResolution(store, exec, TOOL_NAMES.capture, 'capture', containerId, containerId)
-  }
-  const recorded = origin === undefined ? '' : '\n已自动记录会话与轮次索引。'
-  const landedNote = landed === null ? '' : `（${landed.reason}）`
-  const landedPrefix = landed === null ? '已在' : '已按落地判定在'
-  return {
-    ok: true,
-    message: `${landedPrefix} ${taskLabel(container)} ${container.title} 下捕捉灵感 ${taskLabel(created)} ${created.title}（未定型：灵感原话已记录，无完成标准，日期为占位）${landedNote}。${recorded}`,
-  }
-}
-
-/**
  * Create a task: as the last child of `parent`, as the last sibling of the
  * `id` reference, or — with neither given in a no-focus conversation — where
  * the landing classifier decides. A decisive landing writes directly and
- * says why; anything else hands the candidates back.
+ * says why; anything else hands the candidates back. With `inspiration` set
+ * and no `doneWhen`, the same call records an unshaped idea: `inspiration`
+ * keeps the trimmed source words, the completion standard stays empty, and
+ * the default dates are placeholders until a later update shapes it.
  * @param {GanttStore} store
  * @param {any} args
  * @param {any} exec
@@ -527,22 +462,22 @@ function createTask(store, args, exec) {
  * @returns {GanttTool[]}
  */
 export function toolDefinitions(store, titles = null, modelUsage = undefined) {
-  return [
+  /** @type {GanttTool[]} */
+  const definitions = [
     {
       name: TOOL_NAMES.context,
-      description: '读取用户的甘特图任务树，以及本会话当前聚焦的任务：该任务到支线根的链路、完成标准、直接子任务、最近的会话与轮次轨迹。聚焦状态免探测：系统提示含「甘特图聚焦上下文」块即已聚焦（链路已注入），无块即无聚焦；无聚焦会话的开场用 gantt_suggest_landing（附第一层概览与落点建议），不要用本工具探测聚焦状态。本工具用于：传 id 按父任务逐层下钻——就算找不到最细分的任务，先找到它的 parent 再逐层往下即可；未聚焦且要读概览时，可传 for=一句话标题在概览后附全树落点建议。树自上次读取未变化时只回一行提示（沿用上次读取结果即可）；需要完整重读时传 full。查关键词或某时间段完成的任务用 gantt_search，不要逐层翻全树。拆解任务或回答任务问题前，提示中的材料不够时再调用。传 view 可改读其他只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序；配合 date/days/root/limit。',
+      description: '读取任务树上下文：默认返回本会话聚焦任务到支线根的链路、完成标准、直接子任务与最近轨迹；无聚焦时返回第一层全树概览。传 id 按父任务逐层下钻，传 view 读取只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序（配合 date/days/root/limit）。树未变化时默认读取只回一行提示，完整重读传 full；查关键词或完成时间窗用 gantt_search。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          full: { type: 'boolean', description: '可选，强制返回完整上下文；默认树未变化时只回一行提示。' },
-          id: { type: 'string', description: '可选，下钻父任务：内部 id、点号 id 或编号（如 1.12）；传入时返回该任务下一层的子任务概览，带「N 个子任务」后缀的条目可继续下钻。' },
-          for: { type: 'string', description: '可选，一句话标题：未聚焦时附上这块新工作的全树落点建议（gantt_suggest_landing 的同款判定）。' },
-          view: { type: 'string', enum: ['brief', 'day', 'export', 'health', 'timeline'], description: '可选，改读只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序；省略时读聚焦/概览上下文。' },
-          date: { type: 'string', description: '可选，YYYY-MM-DD；view=brief/day/export 的日期，默认今天。' },
-          days: { type: 'integer', description: '可选，1–365；view=health 默认 30，view=timeline 默认 90。' },
-          root: { type: 'string', description: '可选；view=export 的根任务（内部 id、点号 id 或编号）。' },
-          limit: { type: 'integer', description: '可选；view=export 的字符上限，默认 12000，范围 1000–60000。' },
+          full: { type: 'boolean', description: '可选，强制完整重读；默认树未变化时回一行提示。' },
+          id: { type: 'string', description: '可选，下钻父任务：内部 id、点号 id 或编号（如 1.12）；返回该任务下一层概览。' },
+          view: { type: 'string', enum: ['brief', 'day', 'export', 'health', 'timeline'], description: '可选，改读只读视图：brief=每日简报、day=日计划、export=上下文导出、health=使用健康、timeline=健康指标时序。' },
+          date: { type: 'string', description: '可选，YYYY-MM-DD；brief/day/export 的日期，默认今天。' },
+          days: { type: 'integer', description: '可选，1–365；health 默认 30，timeline 默认 90。' },
+          root: { type: 'string', description: '可选，export 的根任务：内部 id、点号 id 或编号。' },
+          limit: { type: 'integer', description: '可选，export 字符上限，1000–60000，默认 12000。' },
         },
       },
       output: {
@@ -578,8 +513,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
         }
         // A drill-down read is a different document each call, so it bypasses
         // the unchanged-since-last-read shortcut, which only covers the
-        // default context. A `for` landing suggestion is per-query the same
-        // way.
+        // default context.
         if (typeof args.id === 'string' && args.id.trim() !== '') {
           /** @type {string} */
           let resolved
@@ -606,22 +540,8 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
           return { ok: true, markdown: overview.markdown }
         }
         const sessionId = sessionIdOf(exec)
-        const forTitle = typeof args.for === 'string' ? args.for : ''
-        const hasForTitle = forTitle.trim() !== ''
-        const forDecision = hasForTitle ? suggestLanding(store.listRows(), { title: forTitle }) : undefined
-        const markdown = await contextMarkdown(store, sessionId, titles, forTitle, forDecision)
+        const markdown = await contextMarkdown(store, sessionId, titles)
         const focusId = sessionId === '' ? null : store.focusOf(sessionId)
-        if (hasForTitle) {
-          noteClassification(store, exec, TOOL_NAMES.context, 'context_for', forTitle, /** @type {LandingDecision | LandingEmpty} */ (forDecision))
-          noteUsage(store, exec, {
-            kind: 'context',
-            tool: TOOL_NAMES.context,
-            taskId: focusId ?? '',
-            result: 'suggest',
-            meta: { mode: 'suggest', focus: focusId !== null, chars: markdown.length },
-          })
-          return { ok: true, markdown }
-        }
         let cached = false
         if (args.full !== true && sessionId !== '') {
           const digest = createHash('sha256').update(markdown).digest('hex')
@@ -655,14 +575,14 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     createSearchTool(store),
     {
       name: TOOL_NAMES.decompose,
-      description: '把一个甘特图任务拆成子任务并写入任务树。父任务用 gantt_context 返回的聚焦任务；每个子任务必须有可验证的完成标准（doneWhen），单次最多 100 个，层级不设上限。拆解后父任务的状态、进度、起止日期由子任务自动汇总，不要手改父进度。写入会自动记录本会话 id 与轮次索引。',
+      description: '把一个任务拆成 1–100 个子任务并写入任务树，每个子任务必须提供可验证的 doneWhen。拆解后父任务的状态、进度与起止日期由子任务自动汇总；summary 写本次拆解说明，写入自动记录会话与轮次。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           id: { type: 'string', description: '父任务：内部 id、点号 id 或编号（如 1.1.1）。' },
-          planDate: { type: 'string', description: '可选，YYYY-MM-DD，只作为子任务默认起止日期。' },
-          summary: { type: 'string', description: '可选，这次拆解的说明（写入任务轨迹）。' },
+          planDate: { type: 'string', description: '可选，YYYY-MM-DD，子任务默认起止日期。' },
+          summary: { type: 'string', description: '可选，本次拆解说明（写入任务轨迹）。' },
           children: {
             type: 'array',
             description: '要创建的子任务（1–100 个）。',
@@ -691,24 +611,23 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.update,
-      description: '更新一个甘特图任务的状态、进度、标题、描述、完成标准、起止日期或完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）。标记 done 会自动记录完成它的会话与轮次；用 summary 写完成证据或更新说明。设为 blocked 时必须在同一次写入里给出 blockedReason（卡在哪）；waiting 表示工作已完成、等验证或等时间点，不是逾期。moveTo 把任务移动到指定容器下作为其末位子任务（误挂纠错出口：模型判定或人工复核发现挂错位置时用它换父）。有子任务的任务，状态、进度与起止日期由子任务自动汇总；不要用本工具手改这些父级派生字段。',
+      description: '更新任务字段：状态、进度、标题、描述、完成标准、起止日期或完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）；moveTo 把任务移到指定容器下作为末位子任务。省略全部任务字段、只传非空 summary 时记录本轮轨迹：在 id 指定任务、聚焦任务或无聚焦时按 summary 全树判定的任务上写 track 事件，不写任务树；无聚焦判定不唯一时拒绝并给候选，可带 id 重调或改用 gantt_create_task。done 时 summary 写完成证据与验证并自动记录完成会话与轮次；blocked 需同次给 blockedReason；waiting 表示工作已完成、等验证或等时间；有子任务的任务，状态、进度与起止日期由子任务自动汇总。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', description: '任务：内部 id、点号 id 或编号（如 1.1.1）。' },
-          status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，新状态；cancelled 表示废弃，不计入父任务进度；blocked 需要同时给 blockedReason。' },
+          id: { type: 'string', description: '任务：内部 id、点号 id 或编号（如 1.1.1）；带任何任务字段时必填，summary-only 时可省略以使用聚焦任务。' },
+          status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，新状态；cancelled 表示废弃、不计入父任务进度，blocked 需同次给 blockedReason。' },
           progress: { type: 'integer', description: '可选，0–100 的进度。' },
-          blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）；离开 blocked 时自动清空。' },
+          blockedReason: { type: 'string', description: '可选；status=blocked 时必填，说明卡在哪（最多 500 字符），离开 blocked 时自动清空。' },
           title: { type: 'string', description: '可选，新标题。' },
-          description: { type: 'string', description: '可选，新描述（纯文本或 markdown，最多 4000 字符；传空字符串清空）。' },
+          description: { type: 'string', description: '可选，新描述（纯文本或 markdown，最多 4000 字符，空字符串清空）。' },
           doneWhen: { type: 'string', description: '可选，新的完成标准。' },
           ...DATE_PROPERTIES,
           ...METADATA_PROPERTIES,
-          moveTo: { type: 'string', description: '可选，移动到哪条支线或任务下：内部 id、点号 id 或编号（如 1 或 1.4.3）；任务会变成它的末位子任务，编号按新位置取槽位，其余任务编号不变。' },
-          summary: { type: 'string', description: '可选，完成证据或更新说明（写入任务轨迹）。' },
+          moveTo: { type: 'string', description: '可选，目标容器：内部 id、点号 id 或编号（如 1 或 1.4.3）；任务成为其末位子任务并按新位置取槽位。' },
+          summary: { type: 'string', description: '可选，完成证据或更新说明；只传非空 summary（可配 id、省略全部任务字段）时记录本轮轨迹。' },
         },
-        required: ['id'],
       },
       output: {
         schema: {
@@ -725,7 +644,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.batch,
-      description: '一次提交多条任务树写入，按 operations 顺序执行；任一失败整批回滚。每条用 op 指定 update/create/decompose/track/capture，字段与对应的 gantt_* 工具一致（moveTo、planDate、children 等直接放在该条上）。同一轮有多条写时优先用它减少往返；单次 1–20 条，删除仍用 gantt_delete_task。新任务的编号在本批返回后才能引用，不能在同一批里继续用；父任务状态、进度与起止日期由子任务自动汇总，不要手改。',
+      description: '一次提交多条任务树写入，按 operations 顺序逐条执行，任一失败整批回滚。单次 1–20 条，每条用 op 指定 update、create 或 decompose，字段与对应工具一致：update 可只传 summary 记录本轮轨迹，create 可带 inspiration 记录未定型灵感。新任务的编号在批末返回，后续调用可引用；父任务状态、进度与起止日期由子任务自动汇总；删除仍用 gantt_delete_task。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -753,50 +672,25 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
         render: (_args, value) => [{ type: 'text', text: value.message }],
       },
       async execute(args, exec) {
-        return runBatch(store, args, exec, { update: updateTask, create: createTask, decompose, track, capture })
-      },
-    },
-    {
-      name: TOOL_NAMES.track,
-      description: '记录本轮到甘特图任务的轨迹关联：本轮没有任务树写入时用它收尾。不传 id 时默认使用本会话的聚焦任务；无聚焦时按 summary 内容在全树里找最贴合的任务，拿不准会回候选清单，下一轮带 id 重调。写入会自动记录本会话 id 与轮次索引。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string', description: '任务：内部 id、点号 id 或编号（如 1.1.1）；省略时使用本会话的聚焦任务。' },
-          summary: { type: 'string', description: '本轮做了什么（写入任务轨迹）。' },
-        },
-        required: ['summary'],
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
-          required: ['ok', 'message'],
-        },
-        render: (_args, value) => [{ type: 'text', text: value.message }],
-      },
-      async execute(args, exec) {
-        return track(store, args, exec)
+        return runBatch(store, args, exec, { update: updateTask, create: createTask, decompose })
       },
     },
     {
       name: TOOL_NAMES.createTask,
-      description: '创建一个任务并写入任务树，落点三选一：传 parent=容器 → 作为其末位子任务；传 id=参照任务 → 在其同级末尾追加（编号取固定槽位，已有同级编号不变）；两者都不传且本会话有聚焦 → 聚焦任务的同级。无聚焦且不传时由插件按标题在全树判定落点：判定唯一会直接写入并说明理由，拿不准会拒绝写入并回 ≤3 个候选，下一轮带 parent/id 重调。至少给出 title，建议同时给出可验证的 doneWhen。status 为 blocked 时必须同时给出 blockedReason。summary 可写创建缘由。写入会自动记录本会话 id 与轮次索引。',
+      description: '在任务树中创建一个任务：传 parent 作为该容器的末位子任务；传 id 作为参照任务的同级末尾任务；两者省略时使用聚焦任务，无聚焦则由落点判定选址。记录未定型灵感时传 inspiration 并省略 doneWhen：灵感原话存入 inspiration，不写完成标准，日期使用默认占位，之后用 gantt_update_task 定型。已定型任务建议带可验证的 doneWhen；status=blocked 需同次给 blockedReason；summary 写创建缘由，写入自动记录会话与轮次。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           parent: { type: 'string', description: '父容器：内部 id、点号 id 或编号（如 1 或 1.4.3）；传入时新任务作为它的末位子任务，与 id 二选一。' },
           id: { type: 'string', description: '参照任务：内部 id、点号 id 或编号（如 1.1.1）；新任务追加在其同级末尾。' },
-          title: { type: 'string', description: '新同级任务的标题。' },
+          title: { type: 'string', description: '任务标题（1–200 字符）。' },
           doneWhen: { type: 'string', description: '可选，可验证的完成标准：做完了吗？怎么证明？' },
-          description: { type: 'string', description: '可选，说明或备注。' },
+          description: { type: 'string', description: '可选，说明或备注（最多 4000 字符）。' },
           summary: { type: 'string', description: '可选，创建缘由或本轮进展说明（写入任务轨迹）。' },
           progress: { type: 'integer', description: '可选，0–100 的进度。' },
-          status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；blocked 需要同时给 blockedReason。' },
-          blockedReason: { type: 'string', description: '可选；status 为 blocked 时必填，说明卡在什么上（最多 500 字符）。' },
+          status: { type: 'string', enum: ['todo', 'in_progress', 'waiting', 'blocked', 'done', 'cancelled'], description: '可选，默认 todo；blocked 需同次给 blockedReason。' },
+          blockedReason: { type: 'string', description: '可选；status=blocked 时必填，说明卡在哪（最多 500 字符）。' },
           ...DATE_PROPERTIES,
           ...METADATA_PROPERTIES,
         },
@@ -816,48 +710,13 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
       },
     },
     {
-      name: TOOL_NAMES.capture,
-      description: '把一条未定型的灵感捕捉进任务树：在 id 所指的支线或任务下创建子任务，不写完成标准、不排期（日期为占位），灵感原话放进 inspiration 字段，之后由人挑时间定型。与 gantt_create_task 的分工：create_task 是已定型任务（建议带 doneWhen），capture 是先落账后定型。不传 id 时默认捕捉到本会话聚焦任务之下；无聚焦时由插件按标题判定容器，拿不准会回候选清单，下一轮带 id 重调。summary 可写补充说明。',
-      parameters: {
-        type: 'object',
-        additionalProperties: false,
-        properties: {
-          id: { type: 'string', description: '捕捉到哪条支线或任务下：内部 id、点号 id 或编号（如 1 或 1.4）；省略时使用本会话的聚焦任务。' },
-          title: { type: 'string', description: '一句话标题。' },
-          inspiration: { type: 'string', description: '灵感原话或来源，尽量原样保留；必填，它是灵感池与未定型标记的依据。' },
-          description: { type: 'string', description: '可选，补充说明（最多 4000 字符）。' },
-          summary: { type: 'string', description: '可选，补充轨迹说明（写入任务轨迹）。' },
-          category: { type: 'string', description: '可选，类别。' },
-          lane: { type: 'string', description: '可选，泳道。' },
-          dep: { type: 'string', description: '可选，依赖（通常为 node:... 或任务编号）。' },
-          landing: { type: 'string', description: '可选，落点。' },
-          estimate: { type: 'string', description: '可选，预计耗时，如 30min。' },
-          links: METADATA_PROPERTIES.links,
-          tags: METADATA_PROPERTIES.tags,
-        },
-        required: ['title', 'inspiration'],
-      },
-      output: {
-        schema: {
-          type: 'object',
-          additionalProperties: false,
-          properties: { ok: { type: 'boolean' }, message: { type: 'string' } },
-          required: ['ok', 'message'],
-        },
-        render: (_args, value) => [{ type: 'text', text: value.message }],
-      },
-      async execute(args, exec) {
-        return capture(store, args, exec)
-      },
-    },
-    {
       name: TOOL_NAMES.suggestLanding,
-      description: '预判一块新工作在任务树上的落点（只读，不写入）：传一句话标题（可加 doneWhen/description），返回全树判定——唯一时给出建议父容器与理由，并列时给出 ≤3 个候选（各自标明作为子任务还是同级），全树无覆盖时说明无强归属。无聚焦会话把它当开场第一步：返回附第一层概览（等价 gantt_context 的无聚焦概览），一次调用同时拿到判定与树概览；判定唯一可直接 gantt_create_task / gantt_capture 落账（同一判定自动写入），拿不准按候选带 parent/id 重调。',
+      description: '预判一块新工作在任务树上的落点（只读）：传一句话标题（可加 doneWhen/description/inspiration），返回全树判定、建议容器与理由；并列或无强归属时给出 ≤3 个候选及各自紧凑上下文（祖先链路、状态进度、完成标准、描述节选、直接子任务与最近轨迹），通常可直接据此带 parent/id 调 gantt_create_task 或只传 summary 调 gantt_update_task，不必再调 gantt_context。无聚焦会话把它作为开场第一步：返回同时附第一层概览，判定唯一时可直接用 gantt_create_task 落账。候选上下文有单条与总量预算，截断处会提示用 gantt_context 传 id 看完整详情。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          title: { type: 'string', description: '新工作的一句话标题。' },
+          title: { type: 'string', description: '新工作的一句话标题（1–200 字符）。' },
           doneWhen: { type: 'string', description: '可选，完成标准，词面会参与判定。' },
           description: { type: 'string', description: '可选，补充说明，词面会参与判定。' },
           inspiration: { type: 'string', description: '可选，灵感原话，词面以半权重参与判定。' },
@@ -880,7 +739,11 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
           title, doneWhen: args.doneWhen, description: args.description, inspiration: args.inspiration,
         })
         noteClassification(store, exec, TOOL_NAMES.suggestLanding, 'suggest', title, decision)
-        const lines = [`# 落点建议（${title}）`, ...landingAdviceLines(store, decision)]
+        const lines = [
+          `# 落点建议（${title}）`,
+          ...landingAdviceLines(store, decision),
+          ...landingCandidateContextLines(store, decision),
+        ]
         // A no-focus conversation reads the first level here as well: one
         // call answers both where the work lands and what the tree looks
         // like, so the discovery overview pull leaves the health counts.
@@ -893,7 +756,7 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
     },
     {
       name: TOOL_NAMES.deleteTask,
-      description: '删除一个甘特图任务及其全部子任务（永久，无法恢复）。必须传 id；只在用户明确要求删除时使用。关联知识条目只解绑、不删除；删除会在父任务轨迹里留一条记录。',
+      description: '删除一个任务及其全部子任务，删除永久且无法恢复，只在用户明确要求删除时使用。关联知识条目解绑保留，删除记录写到父任务轨迹。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -916,6 +779,18 @@ export function toolDefinitions(store, titles = null, modelUsage = undefined) {
       },
     },
   ]
+  // Registration order follows the documented inventory; batch stays last.
+  const order = [
+    TOOL_NAMES.context,
+    TOOL_NAMES.search,
+    TOOL_NAMES.suggestLanding,
+    TOOL_NAMES.createTask,
+    TOOL_NAMES.update,
+    TOOL_NAMES.decompose,
+    TOOL_NAMES.deleteTask,
+    TOOL_NAMES.batch,
+  ]
+  return order.map(name => /** @type {GanttTool} */ (definitions.find(definition => definition.name === name)))
 }
 
 /**

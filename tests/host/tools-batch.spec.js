@@ -46,10 +46,10 @@ async function failure(promise) {
 }
 
 describe('gantt_batch', () => {
-  it('exposes the five task-tree write operations', () => {
+  it('exposes the three task-tree write operations', () => {
     const batch = /** @type {any} */ (tool(TOOL_NAMES.batch))
     const items = batch.parameters.properties.operations.items
-    expect(items.properties.op.enum).toEqual(['update', 'create', 'decompose', 'track', 'capture'])
+    expect(items.properties.op.enum).toEqual(['update', 'create', 'decompose'])
     expect(items.required).toEqual(['op'])
     expect(batch.output.schema.required).toEqual(['ok', 'message'])
   })
@@ -62,31 +62,32 @@ describe('gantt_batch', () => {
       operations: [
         { op: 'update', id: existing.id, status: 'done', progress: 100, summary: 'child done' },
         { op: 'create', parent: parent.id, title: 'Batch create', doneWhen: 'created', summary: 'create note' },
-        { op: 'capture', id: parent.id, title: 'Batch capture', inspiration: 'boss words', summary: 'capture note' },
+        { op: 'create', parent: parent.id, title: 'Batch idea', inspiration: 'boss words', summary: 'idea note' },
         { op: 'decompose', id: parent.id, children: [{ title: 'Batch split', doneWhen: 'split done' }], summary: 'split note' },
-        { op: 'track', id: parent.id, summary: 'track note' },
+        { op: 'update', id: parent.id, summary: 'track note' },
       ],
     }, agentExec())
 
     expect(value.ok).toBe(true)
     expect(value.message).toContain('已批量执行 5 条任务树写入')
-    for (const op of ['update', 'create', 'capture', 'decompose', 'track']) {
+    for (const op of ['update', 'create', 'decompose']) {
       expect(value.message).toContain(`[${op}]`)
     }
     const children = store.getNode(parent.id)?.children ?? []
     expect(children.map(node => node.title)).toEqual(expect.arrayContaining([
-      'Existing', 'Batch create', 'Batch capture', 'Batch split',
+      'Existing', 'Batch create', 'Batch idea', 'Batch split',
     ]))
     expect(store.getNode(existing.id)).toMatchObject({ status: 'done', progress: 100 })
 
     const created = children.find(node => node.title === 'Batch create')
-    const captured = children.find(node => node.title === 'Batch capture')
+    const idea = children.find(node => node.title === 'Batch idea')
     expect(store.trajectory({ taskId: /** @type {any} */ (created).id })[0]).toMatchObject({
       action: 'create', sessionId: 'session-batch', turn: 3, detail: 'create note',
     })
-    expect(store.trajectory({ taskId: /** @type {any} */ (captured).id })[0]).toMatchObject({
-      action: 'create', detail: 'capture note',
+    expect(store.trajectory({ taskId: /** @type {any} */ (idea).id })[0]).toMatchObject({
+      action: 'create', detail: 'idea note',
     })
+    expect(idea).toMatchObject({ inspiration: 'boss words', doneWhen: '' })
     const parentEvents = store.trajectory({ taskId: parent.id })
     expect(parentEvents.some(event => event.action === 'decompose' && event.detail === 'split note')).toBe(true)
     expect(parentEvents.some(event => event.action === 'track' && event.detail === 'track note')).toBe(true)
@@ -136,9 +137,13 @@ describe('gantt_batch', () => {
     const nonStringOp = await failure(batch.execute({ operations: [{ op: 5 }] }, agentExec()))
     expect(nonStringOp.message).toContain('operations[0].op must be one of')
     const invalid = await failure(batch.execute({ operations: [{ op: 'delete', id: 'x' }] }, agentExec()))
-    expect(invalid.message).toContain('operations[0].op must be one of update, create, decompose, track, capture')
+    expect(invalid.message).toContain('operations[0].op must be one of update, create, decompose')
+    const retiredTrack = await failure(batch.execute({ operations: [{ op: 'track', summary: 'x' }] }, agentExec()))
+    expect(retiredTrack.message).toContain('operations[0].op must be one of update, create, decompose')
+    const retiredCapture = await failure(batch.execute({ operations: [{ op: 'capture', title: 'x', inspiration: 'y' }] }, agentExec()))
+    expect(retiredCapture.message).toContain('operations[0].op must be one of update, create, decompose')
     const oversized = await failure(batch.execute({
-      operations: Array.from({ length: 21 }, () => ({ op: 'track', summary: 'x' })),
+      operations: Array.from({ length: 21 }, () => ({ op: 'update', summary: 'x' })),
     }, agentExec()))
     expect(oversized.message).toBe('a batch may contain at most 20 operations')
   })
@@ -148,8 +153,6 @@ describe('gantt_batch', () => {
     const handlers = {
       create: () => ({ ok: true, message: '' }),
       decompose: () => ({ ok: true, message: '' }),
-      track: () => ({ ok: true, message: '' }),
-      capture: () => ({ ok: true, message: '' }),
     }
     const stringFailure = await failure((async () => runBatch(fakeStore, { operations: [{ op: 'update' }] }, {}, {
       ...handlers,

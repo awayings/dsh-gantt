@@ -25,16 +25,16 @@ export function planToolDefinitions(store) {
   return [
     {
       name: PLAN_TOOL_NAMES.plan,
-      description: '操作甘特图的日计划：action=status 更新一个计划块的状态与备注；action=import 从 tracker markdown 重新导入计划（会按 tracker 快照同步导入的任务树并重写计划块，可能覆盖手工导入的计划）。计划块 id 来自 gantt_context 的 view=day 结果。只读的每日简报、日计划、上下文导出请用 gantt_context 的 view。',
+      description: '操作甘特图日计划：action=status 更新一个计划块的状态与备注；action=import 从 tracker markdown 重新导入，按 tracker 快照同步任务树并重写计划块。计划块 id 来自 gantt_context 的 view=day 结果；import 会重写导入计划，适合明确要求重新导入时使用。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          action: { type: 'string', enum: ['status', 'import'], description: 'status=更新计划块状态；import=导入 tracker markdown。' },
-          id: { type: 'string', description: 'action=status 必填：计划块 id（来自 view=day 的计划块行）。' },
+          action: { type: 'string', enum: ['status', 'import'], description: 'status=更新计划块状态；import=从 tracker markdown 导入计划。' },
+          id: { type: 'string', description: 'action=status 必填：计划块 id（来自 gantt_context view=day 的计划块行）。' },
           status: { type: 'string', enum: [...PLAN_STATUSES], description: 'action=status 必填：计划块状态。' },
           notes: { type: 'string', description: 'action=status 可选：备注，最多 500 字符。' },
-          dir: { type: 'string', description: 'action=import 可选：tracker markdown 目录的绝对路径；省略时用 DSH_GANTT_TRACKER_DIR 或默认目录。' },
+          dir: { type: 'string', description: 'action=import 可选：tracker markdown 目录绝对路径；默认 DSH_GANTT_TRACKER_DIR 或默认目录。' },
           year: { type: 'integer', description: 'action=import 可选：计划年份，1970–9999。' },
         },
         required: ['action'],

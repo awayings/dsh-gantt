@@ -105,10 +105,12 @@ symbols, never bundle line numbers.
    harness's existing `/api` cookie authentication; the plugin never binds a
    port or reads a credential. Treating the cookie as a credential is
    documented in `docs/api.md`.
-8. **Assistant tools (host).** `src/host/tools.js` registers the ten assistant
-   tools on the host **tools service** through `ctx.get('tools')`: `gantt_context`,
-   `gantt_search`, `gantt_decompose`, `gantt_update_task`, `gantt_batch`, `gantt_track`,
-   `gantt_create_task`, `gantt_capture`, `gantt_suggest_landing`, and `gantt_delete_task`. The service is optional — when
+8. **Assistant tools (host).** `src/host/tools.js` registers the eight task-tree
+   assistant tools on the host **tools service** through `ctx.get('tools')`:
+   `gantt_context`, `gantt_search`, `gantt_suggest_landing`, `gantt_create_task`,
+   `gantt_update_task`, `gantt_decompose`, `gantt_delete_task`, and `gantt_batch`;
+   the knowledge quartet, plan tool, and delegation pair register alongside them
+   for fifteen model-facing tools. The service is optional — when
    it is absent (unit harnesses, headless profiles) registration is a no-op and
    the rest of the plugin keeps working. The plugin never calls an LLM itself;
    the model is the normal DSH conversation, and the tools are how it reads and
@@ -397,8 +399,9 @@ symbols, never bundle line numbers.
    do not rely on authored parent values surviving their first child.
 9. **Assistant tools write, and the store is the guard.** The conversation
    model can create children (`gantt_decompose`), append a sibling
-   (`gantt_create_task`), record a round association without a tree write
-   (`gantt_track`), change a task including dates and full metadata
+   (`gantt_create_task`), record an unshaped idea through `gantt_create_task`
+   with `inspiration` and no `doneWhen`, record a round association without a
+   tree write (summary-only `gantt_update_task`), change a task including dates and full metadata
    (`gantt_update_task`), delete a task subtree (`gantt_delete_task`), read
    plan/health views (`gantt_context` views), and change plan blocks or import
    the tracker (`gantt_plan`) directly. The guard is not an approval prompt but the

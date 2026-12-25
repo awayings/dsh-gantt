@@ -22,8 +22,9 @@ part of the system prompt and cannot change the renderers below.
 
 `PROTOCOL_SECTION` is a constant. It carries the two flow policies: how a
 no-focus conversation opens — one `gantt_suggest_landing` call returns the
-landing decision plus the first-level overview, and the focus state is read
-off the injected `甘特图聚焦上下文` block instead of probed — and how a
+landing decision (with compact candidate contexts when not decisive) plus the
+first-level overview, and the focus state is read off the injected
+`甘特图聚焦上下文` block instead of probed — and how a
 conversation with a focus (or task mapping) closes a round: one Gantt write
 call plus the short status mapping (`done` / partial → update + decompose /
 `blocked` + `blockedReason` / `waiting`). Detailed tool semantics stay in the
@@ -165,8 +166,9 @@ both levels (`treeOverview(parentId, 2)`), because a worker without the Gantt
 panel has no other overview. The tool is the fallback for models that need the current
 state mid-round; the runtime context is the always-present snapshot. A
 no-focus conversation with new work does not start here: one
-`gantt_suggest_landing` call returns the decision and this same overview
-together (see [landing-attribution.md](landing-attribution.md)).
+`gantt_suggest_landing` call returns the decision, candidate contexts for a
+non-decisive result, and this same overview together (see
+[landing-attribution.md](landing-attribution.md)).
 
 ## `get_task_context` result
 

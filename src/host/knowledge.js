@@ -77,12 +77,12 @@ export function knowledgeToolDefinitions(store) {
   return [
     {
       name: KNOWLEDGE_TOOL_NAMES.save,
-      description: '把一条任务判定知识直接写入甘特图知识库：为什么落在某个任务、对这次判定的评价与反馈、可复用的经验教训。仅甘特长城派发会话直接写入；普通会话会被拒绝，请改用 gantt_knowledge_suggest 提交待确认建议。',
+      description: '把一条任务判定知识直接写入知识库：为什么落在某个任务、对这次判定的评价反馈、可复用的经验教训。gantt-long-run 派发预设会话直接写入；普通会话用 gantt_knowledge_suggest 提交待确认建议。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', description: '可选，整体替换已有条目的 id；省略则新建一条。' },
+          id: { type: 'string', description: '可选，已有条目 id：整体替换；省略则新建。' },
           kind: { type: 'string', enum: [...KNOWLEDGE_KINDS], description: '可选，默认 lesson：lesson=经验教训、feedback=对一次判定的评价反馈、note=一般笔记。' },
           title: { type: 'string', description: '一句话标题。' },
           content: { type: 'string', description: '正文：判定依据、评价、经验或教训（最多 4000 字符）。' },
@@ -121,7 +121,7 @@ export function knowledgeToolDefinitions(store) {
     },
     {
       name: KNOWLEDGE_TOOL_NAMES.suggest,
-      description: '普通会话把一条任务判定知识提交为待确认建议：为什么落在某个任务、对这次判定的评价与反馈、可复用的经验教训。用户确认前不会写入知识库；用户在甘特图页面的「知识待确认」里查看、采纳或丢弃。taskId 指向落点任务。',
+      description: '普通会话把一条任务判定知识提交为待确认建议：落点依据、判定反馈或可复用经验。用户在甘特图页面的「知识待确认」中采纳后才写入知识库，未确认的建议 14 天后过期。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -164,7 +164,7 @@ export function knowledgeToolDefinitions(store) {
     },
     {
       name: KNOWLEDGE_TOOL_NAMES.query,
-      description: '查询甘特图知识库里过往的任务判定与经验：按关键词、关联任务、类型或标签过滤，默认返回最近的 8 条。定位任务前先查一次同类请求的历史判定，避免重复踩坑。',
+      description: '查询甘特图知识库中过往的任务判定与经验：按关键词、关联任务、类型或标签过滤，默认返回最近 8 条。定位任务前可先查同类请求的历史判定。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -199,7 +199,7 @@ export function knowledgeToolDefinitions(store) {
     },
     {
       name: KNOWLEDGE_TOOL_NAMES.delete,
-      description: '按 id 删除一条已确认的知识条目（永久，无法恢复）。只删知识条目，不删关联任务；待确认建议不受影响。先用 gantt_knowledge_query 确认 id。',
+      description: '按 id 永久删除一条已确认的知识条目，不影响关联任务与待确认建议。id 来自 gantt_knowledge_query。',
       parameters: {
         type: 'object',
         additionalProperties: false,

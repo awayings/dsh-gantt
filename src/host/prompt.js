@@ -1,11 +1,12 @@
 // Model-facing task protocol and per-conversation background context.
 //
 // The static protocol section teaches every conversation how a Gantt task is
-// finished: close each round with exactly one of gantt_track, gantt_update_task,
-// gantt_decompose, gantt_create_task, gantt_capture, gantt_batch, or
-// gantt_delete_task — complete the task, advance it, open subtasks, open a
-// sibling, capture an idea, batch several writes, delete a task, or record the
-// round without a tree write. The
+// finished: close each round with exactly one of gantt_update_task,
+// gantt_decompose, gantt_create_task, gantt_delete_task, gantt_batch, or a
+// summary-only gantt_update_task — complete the task, advance it, open
+// subtasks, open a sibling, record an unshaped idea through create_task,
+// batch several writes, delete a task, or record the round without a tree
+// write. The
 // dynamic context registers the focused task's ancestor chain and its recent
 // trajectory for the calling conversation; DSH materializes a new
 // runtime-context snapshot only when the rendered text changes, so the cache
@@ -27,9 +28,9 @@ import { findFocus, focusChain, renderFocusChain, renderFocusChildren, renderFoc
 export const PROTOCOL_SECTION = `## 甘特图任务协议
 
 聚焦免探测：提示含「甘特图聚焦上下文」块即已聚焦，无块即无聚焦。
-- 无聚焦新工作：先 \`gantt_suggest_landing\`（附第一层概览）；判定唯一 → \`gantt_create_task\`/\`gantt_capture\` 落账，拿不准按候选带 parent/id 重调一次。
-- 聚焦/任务映射会话每轮收尾：必须以一次甘特写工具调用落账，不能只回文字结束。同轮多条写用 \`gantt_batch\`；单条用 \`gantt_update_task\`、\`gantt_decompose\`、\`gantt_create_task\`、\`gantt_capture\`；删除用 \`gantt_delete_task\`；没写树用 \`gantt_track\`，\`summary\` 写清本轮。
-- 收尾状态：完成 → \`gantt_update_task\` 设 \`done\`，\`summary\` 写证据与验证；部分完成 → \`gantt_decompose\` 拆剩余（父级进度/状态自动汇总，不手改父进度）；阻塞 → 设 \`blocked\` 并给 \`blockedReason\`；等验证/等时间 → 设 \`waiting\`。
+- 无聚焦新工作：先 \`gantt_suggest_landing\`（附第一层概览；多候选自带紧凑上下文，可据此直接带 parent/id 调 \`gantt_create_task\` 或只传 summary 调 \`gantt_update_task\`，无需再调 \`gantt_context\`；完整详情才传 id 查）；判定唯一 → \`gantt_create_task\` 落账，拿不准按候选重调一次。
+- 聚焦/任务映射会话每轮收尾：必须以一次甘特写工具调用落账，不能只回文字结束。单条用 \`gantt_update_task\`、\`gantt_decompose\`、\`gantt_create_task\`；多条写用 \`gantt_batch\`；删除用 \`gantt_delete_task\`；没写树用 \`gantt_update_task\` 只传 \`summary\`。
+- 收尾状态：完成 → \`gantt_update_task\` 设 \`done\`，\`summary\` 写证据与验证；部分完成 → \`gantt_decompose\` 拆剩余（父级进度/状态自动汇总）；阻塞 → 设 \`blocked\` 并给 \`blockedReason\`；等验证/等时间 → 设 \`waiting\`。
 收尾回复用点号编号（如 1.2.1）引用任务，说明状态变化与新增子任务。`
 
 /** Content code points one injected knowledge entry renders, the most entries

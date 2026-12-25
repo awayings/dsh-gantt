@@ -14,8 +14,8 @@ the conversation id and turn (`src/host/telemetry.js`):
 
 | Event | Trigger | Useful fields in `meta` |
 | --- | --- | --- |
-| `context` | `gantt_context` (focus, overview, drill-down, `for`, cached re-read, error, and view reads) | `mode` (the view name for view reads), `cached`, `childCount`, `chars` |
-| `classify` | no-focus landing decisions from `gantt_track` / `gantt_create_task` / `gantt_capture`, plus `gantt_suggest_landing` and `gantt_context { for }` | `purpose` (`write` \| `suggest` \| `context_for`), `decision`, `decisive`, `candidates`, `scores`, `createdTaskId` |
+| `context` | `gantt_context` (focus, overview, drill-down, cached re-read, error, and view reads) | `mode` (the view name for view reads), `cached`, `childCount`, `chars` |
+| `classify` | no-focus landing decisions from summary-only `gantt_update_task` and `gantt_create_task`, plus `gantt_suggest_landing` | `purpose` (`write` \| `suggest`), `decision`, `decisive`, `candidates`, `scores`, `createdTaskId` |
 | `resolve` | an explicit/focused write that may be the round-two answer to a refused landing | `purpose`, `attachId`, `targetId` |
 | `correction` | `gantt_update_task` with `moveTo` | `taskId`, `fromParentId`, `toParentId` |
 
@@ -24,11 +24,17 @@ harnesses and manual invocations are not counted. The table has no foreign key
 to `tasks` so aggregates survive task deletion. Events older than the requested
 window are excluded by the query (default 30 days, 1–365 days via `?days=`).
 
+The tool surface no longer registers `gantt_track`, `gantt_capture`, or the
+`gantt_context { for }` form. Rows recorded before that consolidation may still
+carry those retired tool names or `purpose: "context_for"`; they are historical
+telemetry, and the health readers and backfill tests keep accepting them so old
+logs render and existing fixtures stay compatible.
+
 ## Landing classification metrics
 
 - **Classifications** (`attempts`): write-path classifier call count. Read-only
-  suggestions from `gantt_suggest_landing` / `gantt_context { for }` are counted
-  separately under **advice**.
+  suggestions from `gantt_suggest_landing` (and historical `context_for` rows)
+  are counted separately under **advice**.
 - **Unique auto-landing** (`unique`, `uniqueRate`): decisive `child`/`sibling`
   decisions written without a second round. **Near duplicate** (`reuse`) and
   **empty tree** (`empty`) are counted separately and are not second rounds.
@@ -69,8 +75,9 @@ window are excluded by the query (default 30 days, 1–365 days via `?days=`).
   drill-down/suggestion buckets.
 - **Focus / overview / drill-down / suggestion** (`focus`, `overview`,
   `drilldown`, `suggest`): focused context load, first-level overview without a
-  focus, `gantt_context { id }` one-level walk, and `gantt_context { for }`
-  landing advice. Overview pulls should be rare: the no-focus opening routes
+  focus, `gantt_context { id }` one-level walk, and historical `suggest` rows
+  from the retired `gantt_context { for }` landing advice (kept for old
+  telemetry). Overview pulls should be rare: the no-focus opening routes
   through `gantt_suggest_landing`, and the focus state is visible from the
   injected prompt block without a call.
 - **Unchanged shortcut** (`unchanged`): re-reads answered with the one-line

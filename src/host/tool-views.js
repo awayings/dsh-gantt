@@ -6,14 +6,18 @@
 import { GanttError } from './errors.js'
 import { agentNameMap } from './store/agents.js'
 import { flattenTree, todayIso } from './tree.js'
-import { findFocus, renderFocusChain, renderFocusDetail, renderTrajectory } from './tree/chain.js'
+import { findFocus, renderFocusChain, renderFocusDetail, renderTrajectory, STATUS_LABELS } from './tree/chain.js'
 
 /** @typedef {import('./store.js').GanttStore} GanttStore */
 /** @typedef {import('./tree/classify.js').LandingDecision} LandingDecision */
 /** @typedef {import('./tree/classify.js').LandingEmpty} LandingEmpty */
 /** Rendered landing labels of one call: point number or ref, ancestor chain,
  * and title, by internal id.
- * @typedef {{ labelOf: (id: string) => string, chainOf: (id: string) => string, titleOf: (id: string) => string }} LandingLabels */
+ * @typedef {object} LandingLabels
+ * @property {(id: string) => string} labelOf
+ * @property {(id: string) => string} chainOf
+ * @property {(id: string) => string} titleOf
+ * @property {(id: string) => any} nodeOf */
 
 /** Bounded row counts for the view renderers. */
 const MAX_VIEW_ROWS = 100
@@ -23,6 +27,14 @@ const MAX_CHANGE_ROWS = 20
 const MAX_SESSION_ROWS = 20
 const MAX_ALERT_ROWS = 20
 const MAX_TOOL_ROWS = 20
+
+/** Character budgets (code points) for the compact task context appended to a
+ * non-decisive landing suggestion: each candidate block and the whole section. */
+export const CANDIDATE_CONTEXT_CHARS = 800
+export const CANDIDATE_CONTEXT_TOTAL_CHARS = 2400
+/** Description excerpt and child-title rows per candidate. */
+const CANDIDATE_DESCRIPTION_CHARS = 160
+const CANDIDATE_CHILD_TITLES = 3
 
 /** @param {any} node @returns {string} */
 function taskLabel(node) {
@@ -43,12 +55,9 @@ function agentNamesOf(store) {
  * @param {GanttStore} store
  * @param {unknown} sessionId
  * @param {import('./session-titles.js').SessionTitles | null} titles
- * @param {string} [forTitle] one-line title of new work: appends the landing
- * suggestion to the no-focus overview
- * @param {LandingDecision | LandingEmpty} [forDecision] precomputed decision for forTitle
  * @returns {Promise<string>}
  */
-export async function contextMarkdown(store, sessionId, titles, forTitle, forDecision) {
+export async function contextMarkdown(store, sessionId, titles) {
   const snapshot = store.snapshot()
   const tasks = snapshot.tasks
   const focus = findFocus(tasks, typeof sessionId === 'string' && sessionId !== '' ? store.focusOf(sessionId) : null)
@@ -70,17 +79,12 @@ export async function contextMarkdown(store, sessionId, titles, forTitle, forDec
       '',
       store.treeOverview().markdown,
     )
-    if (forTitle !== undefined && forTitle.trim() !== '') {
-      const decision = /** @type {LandingDecision | LandingEmpty} */ (forDecision)
-      lines.push('', '## 落点建议（for ' + forTitle + '）', ...landingAdviceLines(store, decision))
-    }
   }
   return lines.join('\n')
 }
 
 /**
- * The landing advice block shared by gantt_context's `for` appendix and the
- * gantt_suggest_landing tool.
+ * The landing advice block rendered by the gantt_suggest_landing tool.
  * @param {GanttStore} store
  * @param {LandingDecision | LandingEmpty} decision
  * @returns {string[]}
@@ -90,7 +94,7 @@ export function landingAdviceLines(store, decision) {
   const labels = landingLabels(store)
   const attach = decision.attachId
   if (decision.decision === 'reuse') {
-    return [`- 近重复：${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 已覆盖此工作（${decision.reason}），直接 gantt_track 到它或改标题。`]
+    return [`- 近重复：${labels.labelOf(/** @type {string} */ (attach))} ${labels.titleOf(/** @type {string} */ (attach))} 已覆盖此工作（${decision.reason}），用 gantt_update_task 只传 summary 与 id=${labels.labelOf(/** @type {string} */ (attach))} 记录到它，或改标题。`]
   }
   if (['ambiguous', 'line', 'orphan'].includes(decision.decision)) {
     const candidates = landingCandidateLines(decision, labels)
@@ -115,6 +119,8 @@ export function landingLabels(store) {
   const labelOf = id => taskLabel(/** @type {any} */ (byId.get(id)))
   /** @param {string} id @returns {string} */
   const titleOf = id => /** @type {any} */ (byId.get(id)).title
+  /** @param {string} id @returns {any} */
+  const nodeOf = id => byId.get(id)
   /** @param {string} id @returns {string} */
   const chainOf = (id) => {
     /** @type {string[]} */
@@ -128,7 +134,7 @@ export function landingLabels(store) {
     }
     return titles.join(' → ')
   }
-  return { labelOf, chainOf, titleOf }
+  return { labelOf, chainOf, titleOf, nodeOf }
 }
 
 /**
@@ -149,6 +155,110 @@ export function landingCandidateLines(decision, labels) {
       : `与 ${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))} 并列 → gantt_create_task 传 id=${labels.labelOf(/** @type {string} */ (candidate.siblingOfId))}`
     return `${markers[index]} ${label} ${labels.titleOf(candidate.id)}${where}（分数 ${candidate.score.toFixed(2)}）— ${shape}`
   })
+}
+
+/** @param {string} text @returns {number} */
+function charCount(text) {
+  return [...text].length
+}
+
+/** Keep the leading `limit` code points. @param {string} text @param {number} limit @returns {string} */
+function clipChars(text, limit) {
+  return [...text].slice(0, Math.max(0, limit)).join('')
+}
+
+/** Truncate one candidate block and append the explicit full-detail hint,
+ * keeping the whole result within `limit` code points.
+ * @param {string} text
+ * @param {number} limit
+ * @param {string} hint
+ * @returns {string} */
+function truncateWithHint(text, limit, hint) {
+  if (charCount(text) <= limit) return text
+  const hintChars = [...hint]
+  if (hintChars.length >= limit) return hintChars.slice(0, limit).join('')
+  return `${clipChars(text, limit - hintChars.length).trimEnd()}${hint}`
+}
+
+/** One-line excerpt that never breaks markdown structure.
+ * @param {unknown} value
+ * @param {number} limit
+ * @returns {string} */
+function excerptText(value, limit) {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+  const chars = [...text]
+  if (chars.length <= limit) return text
+  return `${chars.slice(0, limit).join('')}…`
+}
+
+/**
+ * The compact context of one candidate task: label/title, ancestor chain,
+ * status/progress/dates, completion standard, description excerpt, direct
+ * children, and recent trajectory. It reuses the same labels and trajectory
+ * renderer as the focus context.
+ * @param {GanttStore} store
+ * @param {import('./tree/classify.js').LandingCandidate} candidate
+ * @param {LandingLabels} labels
+ * @param {number} index
+ * @returns {string}
+ */
+function candidateContextBlock(store, candidate, labels, index) {
+  const node = labels.nodeOf(candidate.id)
+  const markers = ['①', '②', '③']
+  const marker = markers[index] ?? `${index + 1}.`
+  const label = labels.labelOf(candidate.id)
+  const lines = [`### ${marker} ${label} ${node.title}`]
+  const chain = labels.chainOf(candidate.id)
+  lines.push(`- 祖先链路：${chain === '' ? '（顶层）' : chain}`)
+  lines.push(`- 状态：${STATUS_LABELS[node.status] ?? node.status} · 进度 ${node.progress}% · 起止 ${node.startDate}~${node.endDate}`)
+  lines.push(`- 完成标准：${node.doneWhen === '' ? '（未填写）' : node.doneWhen}`)
+  const description = excerptText(node.description, CANDIDATE_DESCRIPTION_CHARS)
+  if (description !== '') lines.push(`- 描述：${description}`)
+  const children = Array.isArray(node.children) ? node.children : []
+  if (children.length === 0) {
+    lines.push('- 直接子任务：无')
+  } else {
+    const shown = children.slice(0, CANDIDATE_CHILD_TITLES).map((/** @type {any} */ child) => `${child.ref === '' ? child.number : child.ref} ${child.title}`)
+    const more = children.length > CANDIDATE_CHILD_TITLES ? ` 等 ${children.length} 个` : ''
+    lines.push(`- 直接子任务：${children.length} 个（${shown.join('、')}${more}）`)
+  }
+  const events = store.trajectory({ taskId: candidate.id, limit: 2 })
+  if (events.length > 0) {
+    lines.push('- 最近轨迹：')
+    for (const eventLine of renderTrajectory(events, null)) lines.push(`  ${eventLine}`)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Bounded compact contexts for the candidates of a non-decisive landing
+ * suggestion. Decisive results, empty trees, and candidate-less decisions
+ * render nothing; the section itself stays within
+ * `CANDIDATE_CONTEXT_TOTAL_CHARS`, and each candidate within
+ * `CANDIDATE_CONTEXT_CHARS`. A truncated block names its id and points at
+ * `gantt_context { id }` for the full detail.
+ * @param {GanttStore} store
+ * @param {LandingDecision | LandingEmpty} decision
+ * @returns {string[]}
+ */
+export function landingCandidateContextLines(store, decision) {
+  if (decision.decision === 'empty' || decision.decisive || decision.candidates.length === 0) return []
+  const labels = landingLabels(store)
+  const header = '## 候选任务上下文'
+  const lines = [header]
+  let used = charCount(header)
+  for (const [index, candidate] of decision.candidates.entries()) {
+    const remaining = CANDIDATE_CONTEXT_TOTAL_CHARS - used - 1
+    if (remaining <= 0) break
+    const label = labels.labelOf(candidate.id)
+    const hint = `…（已截断；用 gantt_context 传 id=${label} 查看完整详情）`
+    const block = candidateContextBlock(store, candidate, labels, index)
+    const allowed = Math.min(CANDIDATE_CONTEXT_CHARS, remaining)
+    const text = truncateWithHint(block, allowed, hint)
+    lines.push(text)
+    used += 1 + charCount(text)
+  }
+  return lines
 }
 
 /** @param {unknown} value @returns {string} */

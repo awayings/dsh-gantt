@@ -31,11 +31,11 @@
 
 ### 灵感捕捉
 
-工具栏一句话捕捉未定型灵感进任务树：不写完成标准、不排期（日期占位），灵感原话存进 `inspiration` 字段；标签行的**灵感**标签汇聚跨支线任务池，未定型行有可见标记，之后由人挑时间定型。对应的助手工具是 `gantt_capture`。
+工具栏一句话捕捉未定型灵感进任务树：不写完成标准、不排期（日期占位），灵感原话存进 `inspiration` 字段；标签行的**灵感**标签汇聚跨支线任务池，未定型行有可见标记，之后由人挑时间定型。对应的助手工具是 `gantt_create_task`（带 `inspiration`、省略 `doneWhen`）。
 
 ### 会话助手协议
 
-原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_track` / `gantt_update_task` / `gantt_decompose` / `gantt_create_task` / `gantt_capture` 之一收尾，保证轨迹与实际工作不脱节。任务树头部带**展开全部 / 展开1层 / 展开2层 / 展开到聚焦任务**四个视图按钮，有子任务的节点各有折叠开关；折叠不写库、不改变聚焦，重新挂载面板后回到全展开。
+原生会话右侧栏的**甘特** tab 让每个会话聚焦一个任务；助手工具让该会话读聚焦链路、把拆解直接写进树。每次工具写入自动记录 DSH 会话与轮次到任务轨迹，tab、工具与 `GET /api/gantt/trajectory` 都能读回。工作模式下每轮必须以 `gantt_update_task`（只传 `summary` 即记录轨迹）/ `gantt_decompose` / `gantt_create_task` / `gantt_delete_task` / `gantt_batch` 之一收尾，保证轨迹与实际工作不脱节。任务树头部带**展开全部 / 展开1层 / 展开2层 / 展开到聚焦任务**四个视图按钮，有子任务的节点各有折叠开关；折叠不写库、不改变聚焦，重新挂载面板后回到全展开。
 
 ### 健康检查
 
@@ -264,30 +264,28 @@ WAL 模式，`tasks.db-wal` / `tasks.db-shm` 在库文件旁边。一个 DSH 进
 
 ## 模型工具
 
-插件注册给模型的全部工具共 17 个，分四组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。逐项参数与返回、标准流程、闭环关系和不覆盖的边界见 [docs/tools.md](docs/tools.md)。
+插件注册给模型的全部工具共 15 个，分四组，均注册在 host 全局 tools 服务上；装了 toolbox 收纳层（如 `dsh-lazy-tools`）的 profile 默认把 `gantt` 组折叠为懒加载，模型按需通过 `toolbox` 拉取 schema 与调用，不占常驻提示。逐项参数与返回、标准流程、闭环关系和不覆盖的边界见 [docs/tools.md](docs/tools.md)。
 
-### 每会话十件套（任务树工具，host 注册）
+### 每会话八件套（任务树工具，host 注册）
 
-host 插件在 tools 服务上为**每个会话**注册十个任务树助手工具；写入走 store 校验，自动记录会话与轮次溯源：
+host 插件在 tools 服务上为**每个会话**注册八个任务树助手工具；写入走 store 校验，自动记录会话与轮次溯源：
 
 | 工具 | 说明 |
 | --- | --- |
-| `gantt_context` | 读任务树与本会话聚焦的任务：到支线根的链路、完成标准、直接子任务、最近轨迹；传 `id` 按父任务逐层下钻，传 `for`=一句话标题在无聚焦概览后附全树落点建议，传 `view`=brief/day/export/health/timeline 读每日简报、日计划、上下文导出、使用健康或指标时序。树未变只回一行提示。聚焦状态免探测（提示含「甘特图聚焦上下文」块即已聚焦）；无聚焦开场用 `gantt_suggest_landing`，材料不够再调本工具 |
-| `gantt_search` | 检索甘特任务（只读）：按关键词全树匹配标题、描述、完成标准，和/或按完成时间窗（`completedSince` / `completedUntil`，`YYYY-MM-DD` 闭区间，按任务日时区）查询完成记录；同一任务窗口内多次完成去重取最新并附次数，结果带完成时间、完成证据、链路、会话与轮次。`q` 与完成时间窗至少给一个，同时给时取交集。查「今天/昨天完成了什么」用它，不要逐层翻全树 |
-| `gantt_create_task` | 三种落点：传 `parent` → 作为其末位子任务；传 `id` → 在参照任务同级末尾追加；无聚焦且都不传 → 由插件按标题全树判定落点（判定唯一直接写入并给理由，拿不准回 ≤3 个候选，下一轮带 `parent`/`id` 重调）。建议带可验证的完成标准 `doneWhen` |
-| `gantt_decompose` | 把聚焦任务拆成子任务写进树；每个子任务必须带可验证 `doneWhen`；单次最多 100 个，层级不设上限 |
-| `gantt_update_task` | 更新状态 / 进度 / 标题 / 描述 / 完成标准 / 起止日期 / 完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration）；标 `done` 自动记录完成的会话与轮次；设 `blocked` 必须同时给 `blockedReason`；`moveTo` 把任务移动到指定容器下作为其末位子任务（误挂纠错出口） |
-| `gantt_batch` | 一次提交多条任务树写操作（`op`=update/create/decompose/track/capture，单次 1–20 条），按顺序执行、任一失败整批回滚；同一轮有多条写时用它把多次 `gantt_*` 调用合成一次，返回逐条结果 |
-| `gantt_track` | 本轮没有任务树写入时的收尾轨迹关联：`summary` 写清本轮做了什么；无聚焦时按 summary 内容全树找最贴合任务，拿不准回候选 |
-| `gantt_capture` | 未定型灵感捕捉：在支线或任务下建子任务，不写完成标准、不排期，灵感原话进 `inspiration` 字段，之后由人定型；无聚焦时同样按标题判定容器；与 `gantt_create_task` 的分工是「先落账后定型」vs「已定型」 |
-| `gantt_suggest_landing` | 只读预判：传一句话标题（可带 `doneWhen`/`description`），返回全树判定——唯一给建议父容器与理由，并列给 ≤3 个候选（各自标明作为子任务还是同级），无覆盖说明无强归属。无聚焦会话的开场第一步：返回附第一层概览，一次调用拿到判定与树概览，判定唯一即可直接 `gantt_create_task` / `gantt_capture` 落账 |
-| `gantt_delete_task` | 删除一个任务及其全部子任务（永久）；必须传 `id`，关联知识只解绑不删除，父任务轨迹留一条记录；只在用户明确要求删除时使用 |
+| `gantt_context` | 读取任务树上下文：默认返回聚焦任务到支线根的链路、完成标准、直接子任务与最近轨迹，无聚焦时返回第一层概览。传 `id` 按父任务逐层下钻，传 `view`=brief/day/export/health/timeline 读只读视图；树未变化时默认读取只回一行提示，完整重读传 `full` |
+| `gantt_search` | 检索甘特任务（只读）：按关键词全树匹配标题、描述、完成标准，和/或按完成时间窗（`completedSince` / `completedUntil`，`YYYY-MM-DD` 闭区间）查询完成记录；结果带完成时间、证据、链路、会话与轮次。`q` 与完成时间窗至少给一个，同时给时取交集 |
+| `gantt_suggest_landing` | 只读预判新工作落点：传一句话标题（可带 `doneWhen`/`description`/`inspiration`），返回建议容器与理由；并列或无强归属时给 ≤3 个候选及各自紧凑上下文（祖先链路、状态进度、完成标准、描述节选、子任务与最近轨迹），通常可直接据此带 `parent`/`id` 回 call，无需再调 `gantt_context`；候选上下文有单条与总量预算，截断处提示用 `gantt_context` 传 id 看完整详情。无聚焦会话的开场第一步，返回同时附第一层概览；判定唯一可直接用 `gantt_create_task` 落账 |
+| `gantt_create_task` | 唯一的任务创建入口：传 `parent` 作为其末位子任务，传 `id` 作为参照任务的同级末尾；两者省略时用聚焦任务，无聚焦由落点判定选址。带 `inspiration` 且省略 `doneWhen` 即记录未定型灵感（原话保留、无完成标准、日期占位）；已定型任务建议带可验证 `doneWhen`，`blocked` 需同次给 `blockedReason` |
+| `gantt_update_task` | 更新状态/进度/标题/描述/完成标准/起止日期/完整元数据（tags、links、lane、dep、landing、estimate、category、inspiration），`moveTo` 把任务移到指定容器下作为末位子任务。只传非空 `summary`（可配 `id`）时记录本轮轨迹，不写树；无聚焦时按 summary 判定落点，歧义拒绝并给候选。标 `done` 自动记录完成会话与轮次，`blocked` 需同次给 `blockedReason`，`waiting` 表示已完成、等验证或等时间 |
+| `gantt_decompose` | 把一个任务拆成 1–100 个子任务写入树，每个子任务必须带可验证 `doneWhen`；拆解后父任务状态、进度与起止日期自动汇总 |
+| `gantt_delete_task` | 删除一个任务及其全部子任务（永久），关联知识只解绑不删除，父任务轨迹留记录；只在用户明确要求删除时使用 |
+| `gantt_batch` | 一次提交 1–20 条任务树写入（`op`=update/create/decompose），按顺序执行、任一失败整批回滚；`update` 可只传 `summary` 记录轨迹，`create` 可带 `inspiration` 记录未定型灵感；新任务编号在批末返回，删除仍用 `gantt_delete_task` |
 
 无聚焦会话的落地判定（落点分类器）在 [docs/landing-attribution.md](docs/landing-attribution.md)：整树打分 + 子/兄规则 + 两轮落账，改判定必须过回放门禁。
 
 ### 知识库工具（host 全局注册）
 
-与任务树十件套注册在同一个 host tools 服务上，所有会话可用；默认由 profile 的 toolbox 收纳层按需加载（`dsh-lazy-tools` 的 `gantt` 组默认 lazy）。确认后的知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久。普通会话不再直接写入/替换知识库，而是提交待确认建议；用户确认后才落库：
+与任务树八件套注册在同一个 host tools 服务上，所有会话可用；默认由 profile 的 toolbox 收纳层按需加载（`dsh-lazy-tools` 的 `gantt` 组默认 lazy）。确认后的知识存进同一 SQLite 库的 `knowledge_entries` 表、按落点任务关联——任务删除只解绑不删行，教训比任务活得久。普通会话不再直接写入/替换知识库，而是提交待确认建议；用户确认后才落库：
 
 | 工具 | 说明 |
 | --- | --- |
@@ -426,7 +424,7 @@ host 插件在 tools 服务上为**每个会话**注册十个任务树助手工�
 | `src/host/clock.js` | 任务日日期与下一个 08:00（`DSH_GANTT_TZ`，默认 `Asia/Shanghai`） |
 | `src/host/session-titles.js` | 轨迹行的会话标题解析 |
 | `src/host/daily/` | 每日该动报告：窗口、角色预算、公平性、报告渲染 |
-| `src/host/tools.js` | 十件套任务树助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
+| `src/host/tools.js` | 八件套任务树助手工具、任务引用解析（内部 id / 点号 id / 编号）、无聚焦写入的落地判定接线、自动溯源记录；`gantt_search` 的组装在 `src/host/tool-search.js` |
 | `src/host/tool-views.js` | `gantt_context` 的读侧渲染：聚焦/概览上下文、落点建议，以及 brief/day/export/health/timeline 视图 |
 | `src/host/plan-tools.js` | `gantt_plan` 工具：计划块状态/备注更新与 tracker 导入，及其注册 |
 | `src/host/telemetry.js` | 助手工具使用遥测：会话/轮次提取与 `noteUsage` / `noteClassification` / `noteResolution` 记录辅助 |

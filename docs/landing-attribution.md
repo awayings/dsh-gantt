@@ -51,27 +51,31 @@ LLM.
 
 ## The surfaces
 
-- `gantt_track` / `gantt_create_task` / `gantt_capture` without an id in a
-  no-focus conversation: decisive landing writes directly (the message
-  carries the reason and the scores land in `task_events`); non-decisive
-  refuses with candidates. `gantt_create_task` gains a `parent` parameter
-  (land as the container's last child) so round two is one call.
-- `gantt_create_task` also takes `parent` for a direct child-create.
+- summary-only `gantt_update_task` and `gantt_create_task` without an explicit
+  target in a no-focus conversation: decisive landing writes directly (the
+  message carries the reason and the scores land in `task_events`);
+  non-decisive refuses with candidates.
+- `gantt_create_task` takes `parent` (land as the container's last child) or
+  `id` (append as a sibling) so round two is one call. It is the only create
+  entry: with `inspiration` and no `doneWhen` it records an unshaped idea.
 - `gantt_update_task` gains `moveTo`: re-parent a task as the last child of
   the named container — the correction path when a landing (or a human)
   turns out wrong. The message reports both labels, `1.1.1 → 2.1`.
 - `gantt_suggest_landing`: read-only; the same decision rendered as advice.
-  A no-focus conversation also gets the first-level overview in the same
-  answer, so the opening costs one call and the discovery pull disappears
-  from the health counts. `gantt_context` accepts `for: "title"` in a
-  no-focus conversation and appends the same block to the overview.
+  A non-decisive answer with candidates also carries each candidate's compact
+  task context (chain, state/progress, completion standard, description
+  excerpt, direct children, recent trajectory), bounded per candidate and in
+  total, with a `gantt_context { id }` hint where it truncates — so round two
+  can usually re-call from the advice without a context read. A no-focus
+  conversation also gets the first-level overview in the same answer, so the
+  opening costs one call and the discovery pull disappears from the health
+  counts.
 - MCP: `suggest_landing` (read-only decision), `update_task` takes
   `parentId` for the move; the worker guide and instructions name them.
 - The no-focus opening and the round-closing policy both live in
   `PROTOCOL_SECTION` (the focus state is read off the injected block, never
   probed); the write path and the correction exit live in the tool
-  descriptions (`gantt_create_task`, `gantt_capture`, `gantt_track`,
-  `gantt_update_task`).
+  descriptions (`gantt_create_task`, `gantt_update_task`).
 
 ## Calibration: the numbers and the gate
 

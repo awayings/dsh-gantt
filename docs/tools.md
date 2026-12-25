@@ -1,6 +1,6 @@
 # Assistant tools
 
-The host registers **seventeen** model-facing tools on the DSH **tools service**
+The host registers **fifteen** model-facing tools on the DSH **tools service**
 for every conversation. The tools are global in the same sense as the task
 tree: one shared SQLite store, with the conversation's focus read per
 conversation. The plugin never calls an LLM itself; the normal DSH model
@@ -20,30 +20,28 @@ registration only; whether a schema is eager is profile configuration.
 
 ## Inventory
 
-Registration order is the order below: the ten task-tree tools, then the
+Registration order is the order below: the eight task-tree tools, then the
 knowledge quartet, then the plan tool, then the delegation pair.
 
 | # | Tool | Group | Mode |
 | --- | --- | --- | --- |
 | 1 | `gantt_context` | task tree | read |
 | 2 | `gantt_search` | task tree | read |
-| 3 | `gantt_decompose` | task tree | write |
-| 4 | `gantt_update_task` | task tree | write |
-| 5 | `gantt_batch` | task tree | write (atomic multi-write) |
-| 6 | `gantt_track` | task tree | write (trajectory only) |
-| 7 | `gantt_create_task` | task tree | write |
-| 8 | `gantt_capture` | task tree | write |
-| 9 | `gantt_suggest_landing` | task tree | read |
-| 10 | `gantt_delete_task` | task tree | write (destructive) |
-| 11 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
-| 12 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
-| 13 | `gantt_knowledge_query` | knowledge | read |
-| 14 | `gantt_knowledge_delete` | knowledge | write (destructive) |
-| 15 | `gantt_plan` | plan | write |
-| 16 | `gantt_agents` | delegation | read |
-| 17 | `gantt_delegate` | delegation | write (launch) |
+| 3 | `gantt_suggest_landing` | task tree | read |
+| 4 | `gantt_create_task` | task tree | write |
+| 5 | `gantt_update_task` | task tree | write (fields or trajectory only) |
+| 6 | `gantt_decompose` | task tree | write |
+| 7 | `gantt_delete_task` | task tree | write (destructive) |
+| 8 | `gantt_batch` | task tree | write (atomic multi-write) |
+| 9 | `gantt_knowledge_save` | knowledge | write (dispatch preset only) |
+| 10 | `gantt_knowledge_suggest` | knowledge | write (pending confirmation) |
+| 11 | `gantt_knowledge_query` | knowledge | read |
+| 12 | `gantt_knowledge_delete` | knowledge | write (destructive) |
+| 13 | `gantt_plan` | plan | write |
+| 14 | `gantt_agents` | delegation | read |
+| 15 | `gantt_delegate` | delegation | write (launch) |
 
-Four nearby surfaces are **not** part of these seventeen:
+Four nearby surfaces are **not** part of these fifteen:
 
 - `gantt_execute` is the DSH subagent plugin's alias configured inside the
   `gantt-long-run` preset (`toolName: gantt_execute`); the Gantt plugin does not
@@ -98,7 +96,6 @@ Read the task context for the calling conversation.
 | --- | --- | --- |
 | `full` | no | Force a full re-read; without it an unchanged default context returns a one-line "unchanged" result |
 | `id` | no | Parent to drill into: internal id, `ref`, or dotted number; returns the next level below that parent |
-| `for` | no | One-line title of new work; in a no-focus conversation appends the same landing advice as `gantt_suggest_landing` |
 | `view` | no | Read another read-only view: `brief`, `day`, `export`, `health`, or `timeline` |
 | `date` | no | `YYYY-MM-DD` for `brief`, `day`, and `export`; defaults to today |
 | `days` | no | 1–365 for `health` (default 30) and `timeline` (default 90) |
@@ -111,9 +108,10 @@ depth, status, progress, links, blocked/operator fields when present), its
 direct children, and the task's recent trajectory. With no focus it falls back
 to the one-level whole-tree overview; `id` makes the default read a drill-down.
 The focus state itself is not probed by this tool: the system prompt carries
-`甘特图聚焦上下文` exactly when the conversation has a focus. A drill-down and a
-`for` read always render fresh; the unchanged shortcut only covers the default
-context.
+`甘特图聚焦上下文` exactly when the conversation has a focus. A drill-down call
+always renders fresh; the unchanged shortcut only covers the default context.
+For the landing decision on new work, use
+`gantt_suggest_landing`.
 
 With `view`, the same tool reads the other views the HTTP routes expose:
 
@@ -160,20 +158,27 @@ Score where one piece of new work attaches (read-only, no task write).
 Returns `{ ok: true, markdown: string }`: the decision (near-duplicate, child,
 sibling, scattered line, orphan, or ambiguous), the suggested container and
 reason, and, when not decisive, up to three candidates with the exact
-`parent`/`id` re-call shape. In a no-focus conversation it also appends the
-one-level whole-tree overview, so one call gives both the landing advice and
-the tree shape.
+`parent`/`id` re-call shape. When a non-decisive decision carries candidates,
+each candidate is followed by a compact task context: label and title,
+ancestor chain, status/progress/dates, completion standard, a description
+excerpt, direct child count and a few child titles, and the recent trajectory.
+Each candidate block is capped at 800 code points and the whole candidate
+section at 2400; a truncated block names its id and points at
+`gantt_context { id }` for the full detail. Decisive results add no candidate
+context. In a no-focus conversation the result also appends the one-level
+whole-tree overview, so one call gives both the landing advice and the tree
+shape.
 
 ### `gantt_create_task`
 
-Create a committed task.
+Create a task; this is the assistant surface's only creation entry.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
 | `parent` | no | Parent container; the new task becomes its last child |
 | `id` | no | Reference task; the new task becomes its last sibling; omitted with no parent means the focused task as reference, else the landing classifier |
 | `title` | yes | 1–200 characters |
-| `doneWhen` | no | Verifiable completion standard |
+| `doneWhen` | no | Verifiable completion standard; omit it with `inspiration` to record an unshaped idea |
 | `description` | no | Optional note |
 | `summary` | no | Creation rationale; recorded as the trajectory event detail when given |
 | `status` | no | Default `todo`; one of the status vocabulary values |
@@ -181,7 +186,7 @@ Create a committed task.
 | `blockedReason` | no | Required when `status` is `blocked`, at most 500 characters |
 | `startDate`, `endDate` | no | `YYYY-MM-DD`; the tool defaults them when omitted |
 | `tags`, `links` | no | Full metadata arrays, at most 20 entries each; `links` items are `{ type, ref, label? }` with `type` in `memory`, `file`, `url`, `task`, `note` |
-| `lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Full metadata strings |
+| `lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Full metadata strings; `inspiration` keeps the source words of an unshaped idea |
 
 Returns `{ ok: true, message: string }` with the created task's label. With no
 `parent`, no `id`, and no focus, the landing classifier scores the whole tree:
@@ -189,29 +194,10 @@ a decisive landing writes directly with its reason, a near-duplicate is
 refused with a `409` pointing at the covering task, and anything else refuses
 the write with up to three candidates. The call records a `create` event on
 the new task and, for a conversation-driven write, a `track` event on the
-reference or landing container.
-
-### `gantt_capture`
-
-Capture one unshaped idea as a new child of a container.
-
-| Parameter | Required | Meaning |
-| --- | --- | --- |
-| `id` | no | Container: a branch or any task; omitted means the focused task, else the landing classifier |
-| `title` | yes | 1–200 characters |
-| `inspiration` | yes | The words that sparked the idea, kept verbatim |
-| `description` | no | Optional note |
-| `summary` | no | Extra event detail for the trajectory |
-| `category` | no | Optional category |
-| `lane`, `dep`, `landing`, `estimate` | no | Optional metadata strings |
-| `links`, `tags` | no | Optional metadata arrays, at most 20 entries each |
-
-Returns `{ ok: true, message: string }` with the new child's label. It writes
-no `doneWhen` and uses placeholder dates; the `inspiration` field marks the row
-as unshaped until a later `gantt_update_task` fills its completion standard.
-Its dates stay placeholders until a later `gantt_update_task` sets them.
-`create_task` is for already-shaped work; `capture` is "record first, shape later". The call records a `create`
-event on the child and a `track` event on the container.
+reference or landing container. With `inspiration` set and no `doneWhen`, the
+same call records an unshaped idea: the trimmed source words stay in
+`inspiration`, the completion standard stays empty, and the dates are
+placeholders until a later `gantt_update_task` shapes the idea.
 
 ### `gantt_decompose`
 
@@ -245,7 +231,7 @@ Update one task's fields and status.
 
 | Parameter | Required | Meaning |
 | --- | --- | --- |
-| `id` | yes | Task: internal id, `ref`, or dotted number |
+| `id` | with task fields | Task: internal id, `ref`, or dotted number; required whenever any task field or `moveTo` is present, optional for a summary-only call |
 | `status` | no | New status; `blocked` requires `blockedReason` in the same write |
 | `progress` | no | 0–100 |
 | `blockedReason` | no | Why the task is blocked (at most 500 characters); kept while blocked and cleared on leaving `blocked` |
@@ -256,12 +242,18 @@ Update one task's fields and status.
 | `tags`, `links` | no | Full metadata arrays; an empty array clears the field |
 | `lane`, `dep`, `landing`, `estimate`, `category`, `inspiration` | no | Full metadata strings; an empty string clears the field |
 | `moveTo` | no | New parent container; the task becomes its last child and takes a new permanent slot under it |
-| `summary` | no | Event detail: completion evidence or update note |
+| `summary` | no | Event detail: completion evidence or update note; a non-blank summary alone is a trajectory-only round closing |
 
-At least one field other than `id`/`summary` is required. Returns
-`{ ok: true, message: string }` with the task's label, title, status, and
-progress. A transition into `done` records `complete`; other changes record
+Returns `{ ok: true, message: string }` with the task's label, title, status,
+and progress. A transition into `done` records `complete`; other changes record
 `update`. Marking `blocked` needs `blockedReason` in the same call.
+
+With no task field and no `moveTo`, an optional `id` and non-blank `summary`
+record the round as a `track` event without changing the tree: `id` names the
+task, otherwise the focused task is used, and with no focus the summary is
+scored against the whole tree. A non-decisive no-focus decision refuses with
+up to three candidates; re-call with a candidate id or use `gantt_create_task`
+for new work.
 
 `moveTo` is the landing-correction path.
 
@@ -277,7 +269,7 @@ Run several task-tree writes in one atomic call.
 | Parameter | Required | Meaning |
 | --- | --- | --- |
 | `operations` | yes | 1–20 operation objects, executed in order |
-| `operations[].op` | yes | One of `update`, `create`, `decompose`, `track`, `capture` |
+| `operations[].op` | yes | One of `update`, `create`, `decompose` |
 | `operations[].<field>` | no | The same fields as the matching single-task tool, placed directly on the operation; required fields are validated by that handler |
 
 Returns one `{ ok: true, message: string }` that lists each operation's result.
@@ -290,7 +282,10 @@ belong directly on the operation that uses them. Unknown or invalid operations
 are rejected before any write.
 
 Use the batch when one round has several independent writes (child progress
-updates, a sibling create, a decompose, or a trajectory-only track). It is not
+updates, a sibling create, a decompose, or a summary-only update). An
+`update` operation may carry only `summary` to record a track event, and a
+`create` operation may carry `inspiration` without `doneWhen` to record an
+unshaped idea. It is not
 a replacement for reads: use `gantt_context` / `gantt_search` for that.
 Deletion is deliberately excluded; keep it on `gantt_delete_task` where the
 destructive action stays explicit. A task created inside the batch gets its
@@ -311,18 +306,14 @@ entries are unlinked rather than deleted, and a surviving parent records a
 `track` event with the session/turn. Use it only when the user explicitly asks
 to remove the task.
 
-### `gantt_track`
+### Trajectory-only closing
 
-Record the current round against a task without changing the task tree.
-
-| Parameter | Required | Meaning |
-| --- | --- | --- |
-| `id` | no | Task: internal id, `ref`, or dotted number; omitted means the focused task, and with no focus the summary is scored against the whole tree |
-| `summary` | yes | What the round did; stored as the `track` event detail |
-
-Returns `{ ok: true, message: string }` naming the task and recorded turn. It
-is the closing write for a round that reviewed, answered, or searched without
-changing the tree.
+A round that reviewed, answered, or searched without changing the tree closes
+with `gantt_update_task { id?, summary }`: only a non-blank `summary` (and
+optionally `id`), no task field and no `moveTo`. It records a `track` event on
+the explicit task, the focused task, or the best-matching task chosen by the
+no-focus landing classifier; an ambiguous no-focus summary is refused with
+candidates.
 
 ## Knowledge tools
 
@@ -477,7 +468,7 @@ the worker's report and does not poll.
 Closed here means the supported lifecycle has no dangling tool result: every
 write returns a label accepted by the next read or write, and every read that
 the protocol depends on has a concrete follow-up. It does not mean these
-seventeen tools mirror every HTTP or MCP operation — the boundary is listed
+fifteen tools mirror every HTTP or MCP operation — the boundary is listed
 below.
 
 ### New work with no focus
@@ -486,23 +477,25 @@ below.
 gantt_knowledge_query (prior judgments, when useful)
         │
         ▼
-gantt_suggest_landing { title, doneWhen?, description?, inspiration? }
+        gantt_suggest_landing { title, doneWhen?, description?, inspiration? }
         │  decision + first-level overview
         ├─ decisive child ──────────────▶ gantt_create_task { parent, ... }
-        │                                  or gantt_capture { id: parent, ... }
         ├─ decisive sibling ────────────▶ gantt_create_task { id: reference, ... }
-        ├─ near-duplicate ──────────────▶ use the covering task (update / decompose / track)
+        ├─ near-duplicate ──────────────▶ use the covering task (update / decompose / summary-only update)
         └─ ambiguous / orphan ──────────▶ ask the user, or re-call with a candidate parent/id
                                                   │
                                                   ▼
                                     gantt_knowledge_suggest (the judgment, with taskId)
 ```
 
-The landing suggestion is read-only. `gantt_create_task` and `gantt_capture`
-re-run the classifier when no explicit target is given, so a decisive result
-can be written without a probe. A non-decisive result's candidates include the
+The landing suggestion is read-only. `gantt_create_task` re-runs the
+classifier when no explicit `parent` or `id` is given, so a decisive result can
+be written without a probe. A non-decisive result's candidates include the
 exact explicit shape to use; do not make a second blind attempt. An ordinary
-answer that does not touch the tree needs no landing call.
+answer that does not touch the tree needs no landing call. For a non-decisive
+multi-candidate result the suggestion also carries each candidate's compact
+task context; re-call or write from that without a `gantt_context` read, and
+use `gantt_context { id }` only when the full detail is needed.
 
 The new task's returned label feeds `gantt_update_task`, `gantt_decompose`,
 `gantt_batch`, or `gantt_delegate`. If the conversation should now carry focus context, the
@@ -522,21 +515,20 @@ prompt contains 甘特图聚焦上下文
 exactly one closing write:
   gantt_update_task   advance / complete / block / wait / move
   gantt_decompose     split into children
-  gantt_create_task   add a sibling
-  gantt_capture       park an idea
+  gantt_create_task   add a sibling or park an unshaped idea
   gantt_batch         several of the above in one atomic call
   gantt_delete_task   remove a task the user asked to delete
-  gantt_track         record the round without a tree write
+  gantt_update_task { summary }  record the round without a tree write
 ```
 
 The focused task's ID comes from the injected context. `gantt_decompose`,
-`gantt_update_task`, and `gantt_delete_task` require an explicit id, so read
-the focused task's dotted id from the prompt (or call `gantt_context` if it is not visible). Omitting
-`id` on `gantt_create_task` appends a sibling of the focused task; omitting it
-on `gantt_capture` creates a child of the focused task; omitting it on
-`gantt_track` records against the focused task. `gantt_track` is only for a
-round with no tree write. Closing with a tree write also records provenance;
-the same round must not end with only prose.
+and `gantt_delete_task` require an explicit id, and so does `gantt_update_task`
+when it carries any task field or `moveTo`; read the focused task's dotted id
+from the prompt (or call `gantt_context` if it is not visible). Omitting `id` on
+a summary-only `gantt_update_task` records against the focused task; omitting
+it on `gantt_create_task` appends a sibling of the focused task. Closing with
+a tree write also records provenance; the same round must not end with only
+prose.
 
 When a round has more than one write, use one `gantt_batch` rather than several
 single-call writes. Its operations are sequential and atomic, and the returned
@@ -552,7 +544,7 @@ message carries each operation's label; see [`gantt_batch`](#gantt_batch).
 | Waiting for verification/time | `gantt_update_task { id, status: "waiting", summary }` | `update` |
 | Wrong landing | `gantt_update_task { id, moveTo: "<new parent>", summary }` | `update` plus the move telemetry |
 | Delete the task | `gantt_delete_task { id }` | task subtree removed; parent records a `track` event |
-| No tree change | `gantt_track { summary }` | `track` |
+| No tree change | `gantt_update_task { summary }` | `track` |
 | Recall what finished | `gantt_search { completedSince, completedUntil }` | read-only; use the returned labels for follow-up |
 
 `blocked` and `waiting` are both open states, not terminal failures:
@@ -586,7 +578,7 @@ gantt_plan { action: "import", dir?, year? }                         tracker re-
 
 The read views are read-only. `gantt_plan` changes plan blocks or imports the
 tracker; neither is a task-tree write, so a focused task round still closes
-with one of the task-tree writes or `gantt_track`.
+with one of the task-tree writes or a summary-only `gantt_update_task`.
 
 ### Delegation and return path
 
@@ -616,7 +608,7 @@ blocked/cancelled because the landing was wrong becomes a new landing
 candidate, not a reason to re-delegate blindly.
 
 The local alternative is the `gantt-long-run` preset's `gantt_execute`, which
-starts a standard-mode subagent. It is outside the seventeen-tool registration
+starts a standard-mode subagent. It is outside the fifteen-tool registration
 and has its own completion return path; it is listed here so the two dispatch
 paths are not confused. See [long-run-persona.md](long-run-persona.md).
 
@@ -632,7 +624,7 @@ API or of the MCP worker surface:
 | Register/list agents, report a worker completion | HTTP agent routes and MCP tools; `gantt_agents` only lists |
 | Review pending knowledge suggestions (accept/discard) | Gantt page **Pending knowledge** dialog and the three `/api/gantt/knowledge/suggestions` routes; no assistant tool accepts or discards a suggestion |
 | Register a remote worker or expose the external worker surface | gantt MCP server (thirteen tools) |
-| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these seventeen |
+| Local standard-mode subagent dispatch | `gantt_execute` inside `gantt-long-run`, not one of these fifteen |
 
 Those boundaries are why the HTTP API still exists alongside the assistant
 tools. If a flow needs one of those capabilities, the model should use the
@@ -648,7 +640,7 @@ two prompt pieces so a conversation can follow the same loops without probing:
   no-focus opening rule (one `gantt_suggest_landing` call, with focus state read
   off the injected block rather than probed) and the focused-round closing
   rule (one of `gantt_update_task`, `gantt_decompose`, `gantt_create_task`,
-  `gantt_capture`, `gantt_delete_task`, or `gantt_track`; a text-only ending is not allowed),
+  `gantt_delete_task`, or a summary-only `gantt_update_task`; a text-only ending is not allowed),
   including the status mapping for done, partial, blocked, and waiting;
 - a **dynamic runtime context** named `gantt:focus` at order `530`, emitted only
   when the conversation has a focused task. It carries the focused task's

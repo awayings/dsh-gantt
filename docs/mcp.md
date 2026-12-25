@@ -401,7 +401,7 @@ newest recorded events. A blocked task (or a rolled-up blocked branch) carries
 | `title` | yes | 1–200 characters |
 | `parentId` | one of | Parent task; creates a child |
 | `afterTaskId` | one of | Reference task; appends a new last sibling under its parent |
-| `doneWhen` | no | Verifiable completion standard; filling it shapes a captured idea |
+| `doneWhen` | no | Verifiable completion standard; filling it shapes an unshaped idea |
 | `description` | no | At most 4000 characters |
 | `inspiration` | no | Source of the idea, kept verbatim; a new todo with this and no doneWhen renders unshaped |
 | `category` | no | Optional category |

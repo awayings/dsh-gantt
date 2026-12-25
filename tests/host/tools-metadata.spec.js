@@ -150,13 +150,13 @@ describe('task metadata tools', () => {
     })
   })
 
-  it('captures an idea with metadata', async () => {
+  it('persists an unshaped idea as a child with metadata and no completion standard', async () => {
     const { task } = seedTree()
-    const capture = tool(TOOL_NAMES.capture)
-    await capture.execute({
-      id: task.id,
+    const create = tool(TOOL_NAMES.createTask)
+    await create.execute({
+      parent: task.id,
       title: 'Idea',
-      inspiration: 'spark',
+      inspiration: '  spark  ',
       tags: ['idea'],
       links: [{ type: 'memory', ref: 'm-1' }],
       lane: 'lane-i',
@@ -167,6 +167,9 @@ describe('task metadata tools', () => {
     const child = /** @type {any} */ (store.getNode(task.id)?.children[0])
     expect(child).toMatchObject({
       title: 'Idea',
+      parentId: task.id,
+      status: 'todo',
+      doneWhen: '',
       inspiration: 'spark',
       tags: ['idea'],
       links: [{ type: 'memory', ref: 'm-1' }],

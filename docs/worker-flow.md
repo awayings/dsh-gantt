@@ -202,8 +202,9 @@ Steps 1-2 happen once per worker, 3-8 once per task, and step 9 closes a round.
 ### Round-closing discipline
 
 Every round ends with exactly one write, mirroring the plugin's own assistant
-tool protocol (`gantt_create_task` / `gantt_decompose` / `gantt_update_task` /
-`gantt_track`), so both surfaces leave the same kind of trail in `task_events`:
+tool protocol (`gantt_create_task` / `gantt_decompose` / `gantt_update_task`,
+with a summary-only `gantt_update_task` for the trajectory-only case), so both
+surfaces leave the same kind of trail in `task_events`:
 one task-tree write (`create_task`, `decompose_task`, `update_task`, or
 `report_completion`), or `track_task` with a `summary` of what the round did
 when it wrote no task tree. Never end a round with only a message, and never

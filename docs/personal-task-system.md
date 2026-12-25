@@ -545,9 +545,9 @@ still deferred; see [Not adopted](#not-adopted--deferred).
 
 The AI workflow lives in the native DSH conversation, not in the Gantt page.
 The plugin contributes a compact **甘特** tab to the conversation sidebar and
-seventeen assistant tools to the host; a conversation model reads the focused task
+fifteen assistant tools to the host; a conversation model reads the focused task
 through the tools and writes track associations, siblings, decomposition
-results, and captured ideas straight into the tree.
+results, and unshaped ideas straight into the tree.
 
 - **Right-rail tab.** With the optional `dsh-better-sidebar` plugin installed,
   the conversation sidebar shows one `gantt` tab per conversation (`single:
@@ -633,8 +633,9 @@ results, and captured ideas straight into the tree.
   `gantt_decompose` records `decompose` on the parent and `create` on each
   child, `gantt_create_task` records `create` on the new sibling plus a `track`
   event on the reference, `gantt_delete_task` records a `track` event on the
-  surviving parent, and `gantt_track` records `track` for a round with no
-  task write. The panel shows the focused task's five most recent events, and
+  surviving parent, and a summary-only `gantt_update_task` records `track` for
+  a round with no task write. The panel shows the focused task's five most
+  recent events, and
   `gantt_context` includes a `## 任务轨迹（会话与轮次）` section.
 - **Optional services.** The host `tools` service is optional — without it the
   plugin registers no tools and everything else works. The plugin never calls an
@@ -676,8 +677,9 @@ optional `systemPrompt` service is present:
 - a static prompt section, `gantt:protocol`, order `700`, explains that the
   conversation is its task's content-dedicated main conversation, that the
   session id and turn are recorded automatically, and that every round must
-  close with exactly one of `gantt_track`, `gantt_update_task`,
-  `gantt_decompose`, `gantt_create_task`, or `gantt_capture` — a text-only
+  close with exactly one of `gantt_update_task` (with task fields or a
+  summary-only trajectory record), `gantt_decompose`, `gantt_create_task`,
+  `gantt_delete_task`, or `gantt_batch` — a text-only
   round ending is not allowed;
 - a dynamic runtime context, `gantt:focus`, order `530`, is emitted only while
   the conversation has a focused task and contains the focused ancestor chain
@@ -701,7 +703,7 @@ user's words into a located task and a delegated execution, nothing else.
   protocol is the entire system prompt; the host task-protocol section never
   binds these sessions, and the dispatcher keeps each round lean by pulling the
   tree through `gantt_context` instead of carrying injected context.
-- **Tools.** The host's ten task tools, the knowledge quartet, the plan tool, the delegation
+- **Tools.** The host's eight task tools, the knowledge quartet, the plan tool, the delegation
   pair, `web_search`/`web_fetch`, and one local executor tool
   (`gantt_execute`). There is no shell, filesystem, or editing surface: the
   dispatcher never executes.
@@ -709,7 +711,7 @@ user's words into a located task and a delegated execution, nothing else.
   outcomes — attach to an existing task (only when the user points at it
   explicitly; a similar subject is a new request, and an open subtask that
   already covers the work wins over a new one), create a subtask under the
-  landing branch via `gantt_decompose`/`gantt_capture`, or answer directly
+  landing branch via `gantt_decompose` or `gantt_create_task`, or answer directly
   (chat or a pure lookup; nothing enters the tree). The subtask's
   `description` is the dispatch brief — the user's words verbatim, a routing
   note under 30 characters of background and human constraints, never an

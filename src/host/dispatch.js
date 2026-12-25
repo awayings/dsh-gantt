@@ -216,7 +216,7 @@ export function dispatchToolDefinitions(store, options = {}) {
   return [
     {
       name: DISPATCH_TOOL_NAMES.agents,
-      description: '列出 MCP 注册的外部 Agent 及其能力（capabilities）、可远程委派的投递登记（endpoint 方案 + dispatch 命令）。委派前先看它：任务归属于哪个 Agent 的能力、谁能接，由这里判断。',
+      description: '列出 MCP 注册的外部 Agent 及其能力（capabilities）、角色与远程委派登记（endpoint 方案与 dispatch 命令）。委派前用它判断任务归属哪个 Agent 的能力范围。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -253,15 +253,15 @@ export function dispatchToolDefinitions(store, options = {}) {
     },
     {
       name: DISPATCH_TOOL_NAMES.delegate,
-      description: '把一个甘特任务委派给注册的远程 Agent：按其 endpoint 方案选择投递通道（当前为 SSH——以它登记的无头命令在远端启动它），任务简报（点号编号、标题、完成标准、执行说明、补充要求）自包含发出。goal=execute 让它执行并自上报，goal=decompose 让它拆解（领域知识在它那边时用这个）。操作人会记为该 Agent；派发不等结果，远端完成后经 MCP 写回任务树，execute 派发在完成/受阻（done/blocked/cancelled）落库时本会话自动收到一条轻量状态通知（点号+状态，不含报告）。',
+      description: '把一个甘特任务委派给注册的远程 Agent：按 endpoint 方案选择投递通道（当前为 SSH，以它登记的无头命令启动），发送含点号、标题、完成标准、description 与补充要求的自包含简报。goal=execute 让远端执行并自上报，goal=decompose 让远端只拆解。调用在启动确认后立即返回，不等待远端报告；操作人记为所选 Agent，远端完成后经 gantt MCP 写回任务树。',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
-          id: { type: 'string', description: '任务：内部 id、点号 id 或编号（如 1.8.1）；省略时使用本会话的聚焦任务。' },
-          agent: { type: 'string', description: '注册 Agent 名称（gantt_agents 里列出的 name）。' },
-          goal: { type: 'string', enum: [...DELEGATE_GOALS], description: '可选，默认 execute：execute=执行任务并自上报，decompose=只拆解任务不执行。' },
-          note: { type: 'string', description: `可选，附加给执行者的补充要求，最多 ${MAX_NOTE_CHARS} 字。` },
+          id: { type: 'string', description: '任务：内部 id、点号 id 或编号（如 1.8.1）；省略时使用本会话聚焦任务。' },
+          agent: { type: 'string', description: '注册 Agent 名称（gantt_agents 列出的 name）。' },
+          goal: { type: 'string', enum: [...DELEGATE_GOALS], description: '可选，默认 execute：execute=执行任务并自上报，decompose=只拆解不执行。' },
+          note: { type: 'string', description: `可选，附加给执行者的补充要求，最多 ${MAX_NOTE_CHARS} 字符。` },
         },
         required: ['agent'],
       },
