@@ -12,6 +12,7 @@ import { TaskDialog } from '../dialogs/task.js'
 import { requestJson, useGanttData, useLocale } from '../hooks.js'
 import { GanttGlyph, InfoGlyph } from '../icons.js'
 import { PRESET_LABELS, presetLabel, tagLabel } from '../label-filter.js'
+import { LabelPicker } from '../label-picker.js'
 import { readPageState, writePageState } from '../page-state.js'
 import { GanttRow, GridLines, TimelineHeader } from '../rows.js'
 import { CSS } from '../styles/index.js'
@@ -731,39 +732,15 @@ export function GanttPage({ ctx }) {
     tasks.length > 0
       ? h('section', { className: 'gantt-filter gantt-tag-filter' },
         h('span', { className: 'gantt-filter-label' }, t('filter.label')),
-        h('div', { className: 'gantt-tag-options', role: 'group', 'aria-label': t('filter.label') },
-          h('button', {
-            className: 'gantt-tag-option gantt-tag-all',
-            type: 'button',
-            title: t('filter.presetHint'),
-            'data-label': 'all',
-            'data-kind': 'preset',
-            'data-active': labels.size === 0 ? 'true' : undefined,
-            'aria-pressed': labels.size === 0 ? 'true' : 'false',
-            onClick: clearLabels,
-          }, t('filter.all')),
-          PRESET_LABELS.map(preset => h('button', {
-            key: preset,
-            className: 'gantt-tag-option',
-            type: 'button',
-            title: t('filter.presetHint'),
-            'data-label': presetLabel(preset),
-            'data-kind': 'preset',
-            'data-active': labels.has(presetLabel(preset)) ? 'true' : undefined,
-            'aria-pressed': labels.has(presetLabel(preset)) ? 'true' : 'false',
-            onClick: () => toggleLabel(presetLabel(preset)),
-          }, `${t(`filter.${preset}`)} (${[...presetIds[preset]].filter(id => byId.has(id)).length})`)),
-          tagStats.map(([tag, count]) => h('button', {
-            key: `tag:${tag}`,
-            className: 'gantt-tag-option',
-            type: 'button',
-            'data-label': tagLabel(tag),
-            'data-kind': 'tag',
-            'data-active': labels.has(tagLabel(tag)) ? 'true' : undefined,
-            'aria-pressed': labels.has(tagLabel(tag)) ? 'true' : 'false',
-            onClick: () => toggleLabel(tagLabel(tag)),
-          }, `#${tag} (${count})`)),
-        ),
+        h(LabelPicker, {
+          labels,
+          presetIds,
+          tagStats,
+          byId,
+          t,
+          onToggle: toggleLabel,
+          onClear: clearLabels,
+        }),
         filterCount > 0
           ? h('span', { className: 'gantt-filter-count' }, `${filterCount} ${t('filter.paths')}`)
           : null,

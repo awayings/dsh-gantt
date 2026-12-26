@@ -14,6 +14,12 @@ const TREE = '/api/gantt/tree'
 const TASKS = '/api/gantt/tasks'
 const UPDATE = '/api/gantt/task/update'
 
+/** Open the folded label picker so its options can be clicked. */
+function openLabels(container) {
+  const trigger = q(container, '[data-action="label-picker"]')
+  if (trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+}
+
 let dir
 let dbPath
 let server
@@ -97,10 +103,16 @@ describe('task tags end to end', () => {
     await waitFor(() => qa(view.container, '.gantt-row').length === 3, 'three rows')
     expect(qa(view.container, '.gantt-row-tag')).toHaveLength(3)
 
+    const trigger = await waitFor(
+      () => q(view.container, '[data-action="label-picker"]'),
+      'label picker',
+    )
+    openLabels(view.container)
     const uiChip = await waitFor(
       () => q(view.container, '.gantt-tag-filter [data-label="tag:ui"]'),
       'ui tag filter',
     )
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
     click(uiChip)
     await waitFor(() => qa(view.container, '.gantt-row').length === 2, 'ui rows')
     expect(row(view.container, '1 Tagged parent')).not.toBeNull()
@@ -114,6 +126,7 @@ describe('task tags end to end', () => {
 
     // Predefined labels are unioned with artificial ones: an empty perspective
     // adds nothing, and a status label widens the tag selection again.
+    openLabels(view.container)
     click(q(view.container, '.gantt-tag-filter [data-label="preset:done"]'))
     await waitFor(() => qa(view.container, '.gantt-row').length === 0, 'empty done rows')
     click(q(view.container, '.gantt-tag-filter [data-label="tag:ops"]'))

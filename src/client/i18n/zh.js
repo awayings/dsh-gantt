@@ -179,6 +179,8 @@ export const DICT_ZH = {
   'brief.role.rotation': '轮动',
   'brief.role.definition': '定义',
   'filter.label': '标签',
+  'filter.search': '搜索标签…',
+  'filter.searchEmpty': '没有匹配的标签',
   'filter.all': '全部',
   'filter.unfinished': '未完成',
   'filter.active': '进行中',

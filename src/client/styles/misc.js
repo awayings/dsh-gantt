@@ -26,18 +26,54 @@ export const CSS_MISC = `
     border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent);
   }
   .gantt-filter {
+    position: relative;
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: 10px;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     padding: 7px 22px;
     border-bottom: 1px solid var(--gantt-line);
     background: var(--gantt-bg);
   }
-  .gantt-filter-label { font-size: 11px; color: var(--gantt-muted); }
-  .gantt-filter-count { font-size: 11px; color: var(--gantt-muted); font-variant-numeric: tabular-nums; }
-  .gantt-filter-recompute { margin-left: auto; }
-  .gantt-tag-options { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; }
+  .gantt-filter-label { font-size: 11px; color: var(--gantt-muted); white-space: nowrap; }
+  .gantt-filter-count { font-size: 11px; color: var(--gantt-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gantt-filter-recompute { margin-left: auto; flex: 0 0 auto; }
+  .gantt-label-wrap { position: relative; flex: 0 1 auto; min-width: 0; }
+  .gantt-label-trigger { max-width: min(240px, 60cqw); }
+  .gantt-label-trigger[data-active="true"] {
+    color: var(--gantt-accent);
+    border-color: color-mix(in srgb, var(--gantt-accent) 45%, transparent);
+    background: color-mix(in srgb, var(--gantt-accent) 13%, transparent);
+  }
+  .gantt-label-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gantt-label-more {
+    flex: 0 0 auto;
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    color: var(--gantt-accent);
+    background: color-mix(in srgb, var(--gantt-accent) 16%, transparent);
+  }
+  .gantt-label-caret { flex: 0 0 auto; font-size: 10px; color: var(--gantt-muted); }
+  .gantt-label-pop {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 50;
+    width: min(300px, calc(100cqw - 28px));
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border: 1px solid var(--gantt-line-strong);
+    border-radius: 10px;
+    background: var(--gantt-surface);
+    box-shadow: 0 14px 36px color-mix(in srgb, #000 22%, transparent);
+  }
+  .gantt-label-search { height: 30px; font-size: 12px; flex: 0 0 auto; }
+  .gantt-label-list { display: flex; flex-direction: column; align-items: stretch; gap: 3px; max-height: min(320px, 45vh); overflow-y: auto; }
+  .gantt-label-empty { padding: 10px 8px; text-align: center; font-size: 11.5px; color: var(--gantt-muted); }
   .gantt-tag-option {
     height: 22px;
     padding: 0 8px;
@@ -49,6 +85,14 @@ export const CSS_MISC = `
     cursor: pointer;
     white-space: nowrap;
     transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+  }
+  .gantt-label-list .gantt-tag-option {
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 7px;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .gantt-tag-option:hover { color: var(--gantt-text); border-color: var(--gantt-line-strong); }
   .gantt-tag-option[data-kind="preset"] {
@@ -65,7 +109,7 @@ export const CSS_MISC = `
     background: color-mix(in srgb, var(--gantt-accent) 14%, transparent);
     font-weight: 600;
   }
-  .gantt-tag-clear { margin-left: auto; height: 26px; }
+  .gantt-tag-clear { margin-left: auto; height: 26px; flex: 0 0 auto; }
   .gantt-filter-empty {
     flex: 1;
     display: flex;

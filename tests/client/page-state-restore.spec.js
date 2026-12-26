@@ -166,6 +166,12 @@ function paneOf(view) {
   return q(view.container, '.gantt-main')
 }
 
+/** Open the folded label picker so its options can be inspected or clicked. */
+function openLabels(view) {
+  const trigger = q(view.container, '[data-action="label-picker"]')
+  if (trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+}
+
 /** Dispatch a user scroll of the pane at the given offsets. */
 function scrollPane(pane, top, left) {
   act(() => {
@@ -191,6 +197,7 @@ describe('restoring a saved view', () => {
 
     const { view } = await renderPage()
 
+    openLabels(view)
     const tag = q(view.container, '.gantt-tag-filter [data-label="tag:docs"]')
     expect(tag.getAttribute('data-active')).toBe('true')
     expect(rowLabels(view.container)).toEqual([
@@ -210,6 +217,7 @@ describe('restoring a saved view', () => {
     const { view } = await renderPage()
 
     expect(q(view.container, '[data-level="2"]').getAttribute('data-active')).toBe('true')
+    openLabels(view)
     expect(q(view.container, '[data-label="preset:unfinished"]').getAttribute('data-active')).toBe('true')
     expect(rowLabels(view.container)).toEqual([
       '1 Release 2.0',
@@ -227,6 +235,7 @@ describe('restoring a saved view', () => {
   it('starts at the defaults and stays interactive with no saved view', async () => {
     const { view } = await renderPage()
 
+    openLabels(view)
     expect(q(view.container, '[data-label="all"]').getAttribute('data-active')).toBe('true')
     expect(q(view.container, '[data-level="99"]').getAttribute('data-active')).toBe('true')
     expect(qa(view.container, '.gantt-row')).toHaveLength(6)
@@ -242,6 +251,7 @@ describe('restoring a saved view', () => {
 
     const { view } = await renderPage()
 
+    openLabels(view)
     expect(q(view.container, '[data-label="all"]').getAttribute('data-active')).toBe('true')
     expect(q(view.container, '[data-level="99"]').getAttribute('data-active')).toBe('true')
     expect(qa(view.container, '.gantt-row')).toHaveLength(6)
@@ -261,6 +271,7 @@ describe('restoring a saved view', () => {
     const { view } = await renderPage()
 
     expect(q(view.container, '[data-level="2"]').getAttribute('data-active')).toBe('true')
+    openLabels(view)
     expect(q(view.container, '[data-label="all"]').getAttribute('data-active')).toBe('true')
     expect(buttonByText(view.container, 'Week').getAttribute('data-active')).toBe('true')
     expect(q(view.container, '.gantt-row[data-task-id="p1"] .gantt-chevron').getAttribute('aria-expanded')).toBe('false')
@@ -292,6 +303,7 @@ describe('restoring a saved view', () => {
     const { view } = await renderPage()
 
     expect(qa(view.container, '.gantt-row')).toHaveLength(6)
+    openLabels(view)
     expect(q(view.container, '[data-label="all"]').getAttribute('data-active')).toBe('true')
     click(q(view.container, '[data-label="preset:done"]'))
     expect(rowLabels(view.container)).toEqual(['1 Release 2.0', '1.1 Write spec'])
@@ -305,6 +317,7 @@ describe('restoring a saved view', () => {
     expect(q(view.container, '.gantt-filter-empty')).not.toBeNull()
     expect(paneOf(view)).toBeNull()
 
+    openLabels(view)
     click(q(view.container, '[data-label="all"]'))
     const pane = paneOf(view)
     expect(pane.scrollTop).toBe(90)
@@ -514,6 +527,7 @@ describe('persisting the view', () => {
   it('writes labels, depth and folded tasks as the view changes', async () => {
     const { view } = await renderPage()
 
+    openLabels(view)
     click(q(view.container, '[data-label="preset:unfinished"]'))
     expect(stored()).toMatchObject({ v: PAGE_STATE_VERSION, level: 99, labels: ['preset:unfinished'], collapsed: [] })
 
