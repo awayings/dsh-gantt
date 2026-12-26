@@ -1,6 +1,7 @@
 /** Header, buttons and segmented controls. */
 export const CSS_HEAD = `
   .gantt-head {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     flex-wrap: wrap;

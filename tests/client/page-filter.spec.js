@@ -11,11 +11,14 @@ import {
   flush,
   installFetch,
   jsonResponse,
+  keydown,
   mount,
+  mouseEvent,
   q,
   qa,
   requestBody,
   row,
+  setField,
   setupApp,
   text,
   unmountAll,
@@ -53,6 +56,16 @@ describe('label filter', () => {
     return { ...fetchState, app, view }
   }
 
+  function openLabels(view) {
+    const trigger = q(view.container, '[data-action="label-picker"]')
+    if (trigger.getAttribute('aria-expanded') !== 'true') click(trigger)
+  }
+
+  function pick(view, label) {
+    openLabels(view)
+    click(labelButton(view, label))
+  }
+
   function labelButton(view, label) {
     return q(view.container, `.gantt-tag-filter [data-label="${label}"]`)
   }
@@ -65,10 +78,21 @@ describe('label filter', () => {
     return qa(view.container, '.gantt-tag-filter [data-label]')
   }
 
-  it('offers one label row with counted predefined labels and artificial tags', async () => {
+  it('offers a folded label picker with counted predefined labels and artificial tags', async () => {
     const { view } = await renderFiltered()
 
     expect(qa(view.container, '.gantt-row')).toHaveLength(8)
+    expect(chips(view)).toHaveLength(0)
+    const trigger = q(view.container, '[data-action="label-picker"]')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    expect(text(view.container, '.gantt-label-trigger .gantt-label-value')).toBe('All')
+    expect(text(view.container, '.gantt-label-trigger .gantt-label-prefix')).toBe('Tags:')
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(q(view.container, '[data-action="label-search"]')).toBeNull()
+
+    openLabels(view)
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    expect(q(view.container, '[data-action="label-search"]').getAttribute('placeholder')).toBe('Search labels…')
     expect(chips(view).map(button => button.getAttribute('data-label'))).toEqual([
       'all',
       'preset:unfinished',
@@ -115,7 +139,7 @@ describe('label filter', () => {
   it('keeps only the paths of the picked status label', async () => {
     const { view } = await renderFiltered()
 
-    click(labelButton(view, 'preset:frontier'))
+    pick(view, 'preset:frontier')
     expect(rowLabels(view)).toEqual(['1 投资系统', '1.8 交易仓', '1.8.4 读数收口'])
     expect(row(view.container, '2 生活系统')).toBeNull()
     expect(text(view.container, '.gantt-filter-count')).toBe('1 paths')
@@ -123,14 +147,14 @@ describe('label filter', () => {
     expect(labelButton(view, 'preset:frontier').getAttribute('data-active')).toBe('true')
     expect(labelButton(view, 'all').getAttribute('data-active')).toBeNull()
 
-    click(labelButton(view, 'all'))
-    click(labelButton(view, 'preset:next'))
+    pick(view, 'all')
+    pick(view, 'preset:next')
     expect(rowLabels(view)).toEqual(['2 生活系统', '2.1 生活实验'])
     expect(text(view.container, '.gantt-filter-count')).toBe('1 paths')
     expect(text(view.container, '.gantt-corner-sub')).toBe('2 tasks')
 
-    click(labelButton(view, 'all'))
-    click(labelButton(view, 'preset:today'))
+    pick(view, 'all')
+    pick(view, 'preset:today')
     expect(rowLabels(view)).toEqual(['1 投资系统', '1.1 数据底座', '2 生活系统', '2.1 生活实验'])
     expect(text(view.container, '.gantt-filter-count')).toBe('2 paths')
     expect(text(view.container, '.gantt-corner-sub')).toBe('4 tasks')
@@ -153,7 +177,7 @@ describe('label filter', () => {
     expect(q(view.container, '.gantt-row[data-task-id="n31"] .gantt-row-activity').getAttribute('title'))
       .toBe('The work conversation is waiting for your choice')
 
-    click(labelButton(view, 'preset:active'))
+    pick(view, 'preset:active')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.1 数据底座',
@@ -178,8 +202,9 @@ describe('label filter', () => {
     tasks[1].children[0].inspiration = '#9'
     const { view } = await renderFiltered(filterTreePayload({ tasks }))
 
+    openLabels(view)
     expect(labelButton(view, 'preset:inspiration').textContent).toBe('Inspiration (2)')
-    click(labelButton(view, 'preset:inspiration'))
+    pick(view, 'preset:inspiration')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.1 数据底座',
@@ -191,14 +216,14 @@ describe('label filter', () => {
     expect(text(view.container, '.gantt-filter-count')).toBe('2 paths')
     expect(labelButton(view, 'preset:inspiration').getAttribute('data-active')).toBe('true')
 
-    click(labelButton(view, 'all'))
+    pick(view, 'all')
     expect(qa(view.container, '.gantt-row')).toHaveLength(8)
   })
 
   it('shows the generic hint when the selected labels match nothing', async () => {
     const { view } = await renderFiltered()
 
-    click(labelButton(view, 'preset:active'))
+    pick(view, 'preset:active')
     expect(qa(view.container, '.gantt-row')).toHaveLength(0)
     expect(text(view.container, '.gantt-filter-empty .gantt-empty-title'))
       .toBe('No task matches the selected labels.')
@@ -211,7 +236,7 @@ describe('label filter', () => {
     tasks[0].children[0].progress = 100
     const { view } = await renderFiltered(filterTreePayload({ tasks }))
 
-    click(labelButton(view, 'preset:done'))
+    pick(view, 'preset:done')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.1 数据底座',
@@ -229,7 +254,7 @@ describe('label filter', () => {
     tasks[2].status = 'done'
     const { view } = await renderFiltered(filterTreePayload({ tasks }))
 
-    click(labelButton(view, 'preset:unfinished'))
+    pick(view, 'preset:unfinished')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.8 交易仓',
@@ -256,7 +281,7 @@ describe('label filter', () => {
     tasks[1].status = 'cancelled'
     const { view } = await renderFiltered(filterTreePayload({ tasks }))
 
-    click(labelButton(view, 'preset:unfinished'))
+    pick(view, 'preset:unfinished')
     expect(qa(view.container, '.gantt-row')).toHaveLength(0)
     expect(q(view.container, '.gantt-body')).toBeNull()
     expect(text(view.container, '.gantt-filter-empty .gantt-empty-title'))
@@ -264,7 +289,7 @@ describe('label filter', () => {
     expect(text(view.container, '.gantt-filter-empty .gantt-hint')).toBe('Clear the labels, or pick another one.')
     expect(q(view.container, '.gantt-filter-count')).toBeNull()
 
-    click(labelButton(view, 'all'))
+    pick(view, 'all')
     expect(qa(view.container, '.gantt-row')).toHaveLength(8)
     expect(q(view.container, '.gantt-filter-empty')).toBeNull()
   })
@@ -276,13 +301,13 @@ describe('label filter', () => {
     await flush()
 
     for (const label of ['preset:frontier', 'preset:next', 'preset:today']) {
-      click(q(view.container, `.gantt-tag-filter [data-label="${label}"]`))
+      pick(view, label)
       expect(qa(view.container, '.gantt-row')).toHaveLength(0)
       expect(text(view.container, '.gantt-filter-empty .gantt-empty-title'))
         .toBe('No task matches the selected labels.')
       expect(text(view.container, '.gantt-filter-empty .gantt-hint')).toBe('Clear the labels, or pick another one.')
       expect(q(view.container, '.gantt-filter-count')).toBeNull()
-      click(q(view.container, '.gantt-tag-filter [data-label="all"]'))
+      pick(view, 'all')
       expect(qa(view.container, '.gantt-row')).toHaveLength(6)
     }
     expect(fetchState.calls.filter(call => call.path === TREE)).toHaveLength(1)
@@ -293,10 +318,10 @@ describe('label filter', () => {
     click(buttonByText(view.container, 'One level'))
     expect(qa(view.container, '.gantt-row')).toHaveLength(3)
 
-    click(labelButton(view, 'preset:frontier'))
+    pick(view, 'preset:frontier')
     expect(rowLabels(view)).toEqual(['1 投资系统', '1.8 交易仓', '1.8.4 读数收口'])
 
-    click(labelButton(view, 'all'))
+    pick(view, 'all')
     expect(qa(view.container, '.gantt-row')).toHaveLength(3)
 
     // The source tree was never mutated: expanding again restores every row.
@@ -315,6 +340,7 @@ describe('label filter', () => {
 
     const { view } = await renderFiltered(filterTreePayload(), { locale: 'zh' })
     expect(text(view.container, '.gantt-tag-filter .gantt-filter-label')).toBe('标签')
+    openLabels(view)
     expect(chips(view).map(button => button.textContent)).toEqual([
       '全部',
       '未完成 (8)',
@@ -330,7 +356,7 @@ describe('label filter', () => {
       '#life (1)',
     ])
     expect(labelButton(view, 'preset:frontier').getAttribute('title')).toBe('预定义标签：按状态或视角筛选。')
-    click(labelButton(view, 'preset:frontier'))
+    pick(view, 'preset:frontier')
     expect(text(view.container, '.gantt-filter-count')).toBe('1 条路径')
     expect(text(view.container, '.gantt-corner-sub')).toBe('3 个任务')
     expect(text(view.container, '.gantt-tag-filter [data-action="recompute-brief"]')).toBe('重算前沿和该动')
@@ -367,6 +393,7 @@ describe('label filter', () => {
 
   it('shows artificial tags with usage counts and keeps the row when a tree has none', async () => {
     const { view } = await renderFiltered()
+    openLabels(view)
 
     expect(qa(view.container, '.gantt-tag-filter [data-kind="tag"]').map(button => button.getAttribute('data-label')))
       .toEqual(['tag:backend', 'tag:invest', 'tag:urgent', 'tag:life'])
@@ -382,6 +409,7 @@ describe('label filter', () => {
     }
     strip(tasks)
     const { view: plain } = await renderFiltered(filterTreePayload({ tasks }))
+    openLabels(plain)
     expect(qa(plain.container, '.gantt-tag-filter [data-kind="tag"]')).toHaveLength(0)
     expect(qa(plain.container, '.gantt-tag-filter [data-kind="preset"]')).toHaveLength(8)
     expect(q(plain.container, '.gantt-tag-filter')).not.toBeNull()
@@ -390,7 +418,7 @@ describe('label filter', () => {
   it('keeps matching tasks and their ancestors when a tag is picked', async () => {
     const { view } = await renderFiltered()
 
-    click(labelButton(view, 'tag:invest'))
+    pick(view, 'tag:invest')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.8 交易仓',
@@ -401,7 +429,7 @@ describe('label filter', () => {
     expect(text(view.container, '.gantt-filter-count')).toBe('2 paths')
     expect(text(view.container, '.gantt-corner-sub')).toBe('3 tasks')
 
-    click(labelButton(view, 'tag:invest'))
+    pick(view, 'tag:invest')
     expect(qa(view.container, '.gantt-row')).toHaveLength(8)
     expect(text(view.container, '.gantt-filter-count')).toBeNull()
     expect(labelButton(view, 'all').getAttribute('data-active')).toBe('true')
@@ -410,8 +438,8 @@ describe('label filter', () => {
   it('unions several selected labels and clears the whole selection', async () => {
     const { view } = await renderFiltered()
 
-    click(labelButton(view, 'tag:invest'))
-    click(labelButton(view, 'tag:life'))
+    pick(view, 'tag:invest')
+    pick(view, 'tag:life')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.8 交易仓',
@@ -424,15 +452,17 @@ describe('label filter', () => {
     click(q(view.container, '.gantt-tag-filter [data-action="clear-tags"]'))
     expect(qa(view.container, '.gantt-row')).toHaveLength(8)
     expect(q(view.container, '.gantt-tag-filter [data-action="clear-tags"]')).toBeNull()
+    openLabels(view)
     expect(labelButton(view, 'tag:invest').getAttribute('data-active')).toBeNull()
+    expect(labelButton(view, 'all').getAttribute('data-active')).toBe('true')
     expect(text(view.container, '.gantt-filter-count')).toBeNull()
   })
 
   it('unions predefined labels with artificial tags instead of narrowing them', async () => {
     const { view } = await renderFiltered()
 
-    click(labelButton(view, 'preset:frontier'))
-    click(labelButton(view, 'tag:life'))
+    pick(view, 'preset:frontier')
+    pick(view, 'tag:life')
     expect(rowLabels(view)).toEqual([
       '1 投资系统',
       '1.8 交易仓',
@@ -443,7 +473,7 @@ describe('label filter', () => {
     expect(text(view.container, '.gantt-filter-count')).toBe('2 paths')
 
     // A label whose set is empty adds nothing to the union.
-    click(labelButton(view, 'preset:done'))
+    pick(view, 'preset:done')
     expect(qa(view.container, '.gantt-row')).toHaveLength(5)
     expect(text(view.container, '.gantt-filter-count')).toBe('2 paths')
 
@@ -470,5 +500,49 @@ describe('label filter', () => {
     click(q(exploding.view.container, '.gantt-tag-filter [data-action="recompute-brief"]'))
     await flush()
     expect(text(exploding.view.container, '.gantt-toast')).toBe('compute exploded')
+  })
+
+  it('searches labels in the dropdown and clears the query when reopened', async () => {
+    const { view } = await renderFiltered()
+    openLabels(view)
+
+    const search = q(view.container, '[data-action="label-search"]')
+    setField(search, 'INVEST')
+    expect(chips(view).map(button => button.getAttribute('data-label')))
+      .toEqual(['all', 'tag:invest'])
+    expect(text(view.container, '.gantt-label-empty')).toBeNull()
+
+    setField(search, 'no-such-label')
+    expect(chips(view).map(button => button.getAttribute('data-label'))).toEqual(['all'])
+    expect(text(view.container, '.gantt-label-empty')).toBe('No labels match')
+
+    keydown(document, 'Escape')
+    expect(q(view.container, '.gantt-label-pop')).toBeNull()
+    openLabels(view)
+    expect(q(view.container, '[data-action="label-search"]').value).toBe('')
+    expect(chips(view)).toHaveLength(12)
+  })
+
+  it('summarizes the multi-selection on the trigger and closes on outside click', async () => {
+    const { view } = await renderFiltered()
+
+    pick(view, 'preset:frontier')
+    pick(view, 'tag:invest')
+    const trigger = q(view.container, '[data-action="label-picker"]')
+    expect(text(view.container, '.gantt-label-value')).toBe('Frontier')
+    expect(text(view.container, '.gantt-label-more')).toBe('+1')
+    expect(trigger.getAttribute('title')).toBe('Tags: Frontier, #invest')
+    expect(trigger.getAttribute('aria-label')).toBe('Tags: Frontier, #invest')
+    expect(trigger.getAttribute('data-active')).toBe('true')
+    expect(labelButton(view, 'tag:invest').getAttribute('title')).toBe('#invest (2)')
+
+    mouseEvent(document.body, 'pointerdown')
+    expect(q(view.container, '.gantt-label-pop')).toBeNull()
+    expect(qa(view.container, '.gantt-row')).toHaveLength(3)
+
+    openLabels(view)
+    keydown(document, 'Escape')
+    expect(q(view.container, '.gantt-label-pop')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })

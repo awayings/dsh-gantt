@@ -179,6 +179,8 @@ export const DICT_EN = {
   'brief.role.rotation': 'Rotation',
   'brief.role.definition': 'Definition',
   'filter.label': 'Tags',
+  'filter.search': 'Search labels…',
+  'filter.searchEmpty': 'No labels match',
   'filter.all': 'All',
   'filter.unfinished': 'Unfinished',
   'filter.active': 'Active',
