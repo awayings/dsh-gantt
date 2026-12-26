@@ -10,6 +10,10 @@ describe('narrow-pane stylesheet', () => {
     expect(CSS_RESPONSIVE).toContain('.gantt-head, .gantt-stats, .gantt-filter { flex-wrap: nowrap; }')
     expect(CSS_RESPONSIVE).toContain('.gantt-actions, .gantt-stats {')
     expect(CSS_RESPONSIVE).toContain('overflow-x: auto;')
+    expect(CSS_RESPONSIVE).toContain('@container (max-width: 520px)')
+    expect(CSS_RESPONSIVE).toContain('.gantt-tag-clear { display: none; }')
+    expect(CSS_RESPONSIVE).toContain('.gantt-filter-recompute { max-width: 104px; }')
+    expect(CSS_RESPONSIVE).toContain('.gantt-info-pop { right: 0; left: auto; }')
     expect(CSS).toContain('.gantt-body { flex: 1; min-height: 0;')
   })
 

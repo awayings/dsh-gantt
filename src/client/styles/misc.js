@@ -39,8 +39,11 @@ export const CSS_MISC = `
   .gantt-filter-label { font-size: 11px; color: var(--gantt-muted); white-space: nowrap; }
   .gantt-filter-count { font-size: 11px; color: var(--gantt-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .gantt-filter-recompute { margin-left: auto; flex: 0 0 auto; }
+  .gantt-filter-recompute-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gantt-label-wrap { position: relative; flex: 0 1 auto; min-width: 0; }
   .gantt-label-trigger { max-width: min(240px, 60cqw); }
+  .gantt-label-prefix { font-size: 11px; color: var(--gantt-muted); }
+  .gantt-filter-recompute-short { display: none; }
   .gantt-label-trigger[data-active="true"] {
     color: var(--gantt-accent);
     border-color: color-mix(in srgb, var(--gantt-accent) 45%, transparent);

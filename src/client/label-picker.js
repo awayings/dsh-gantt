@@ -4,7 +4,7 @@
 // and the same OR-union semantics; only the presentation folds the growing
 // label row into one trigger plus a searchable popover.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { h } from './dom.js'
 import { PRESET_LABELS, presetLabel, tagLabel } from './label-filter.js'
 
@@ -39,7 +39,12 @@ export function labelName(label, t) {
 export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, onClear }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const triggerRef = useRef(null)
   const searchRef = useRef(null)
+  const close = useCallback(() => {
+    setOpen(false)
+    if (triggerRef.current) triggerRef.current.focus()
+  }, [])
 
   useEffect(() => {
     if (!open) return undefined
@@ -48,7 +53,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
       setOpen(false)
     }
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') close()
     }
     document.addEventListener('pointerdown', onPointerDown)
     document.addEventListener('keydown', onKeyDown)
@@ -56,7 +61,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
       document.removeEventListener('pointerdown', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, close])
 
   useEffect(() => {
     if (open && searchRef.current) searchRef.current.focus()
@@ -78,6 +83,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
       label: tagLabel(tag),
       kind: /** @type {const} */ ('tag'),
       text: `#${tag} (${count})`,
+      title: `#${tag} (${count})`,
     }))
     return [...presets, ...tags]
   }, [presetIds, tagStats, byId, t])
@@ -87,19 +93,23 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
     ? options
     : options.filter(option => option.text.toLowerCase().includes(needle))
   const selected = [...labels].map(label => labelName(label, t))
+  const summary = selected.length === 0 ? t('filter.all') : selected.join(', ')
 
   return h('div', { className: 'gantt-label-wrap' },
     h('button', {
+      ref: triggerRef,
       className: 'gantt-btn gantt-label-trigger',
       type: 'button',
       'data-action': 'label-picker',
       'data-active': labels.size > 0 ? 'true' : undefined,
-      'aria-haspopup': 'listbox',
+      'aria-haspopup': 'dialog',
+      'aria-controls': 'gantt-label-pop',
       'aria-expanded': open ? 'true' : 'false',
-      'aria-label': t('filter.label'),
-      title: selected.length === 0 ? t('filter.all') : selected.join(', '),
+      'aria-label': `${t('filter.label')}: ${summary}`,
+      title: `${t('filter.label')}: ${summary}`,
       onClick: () => setOpen(current => !current),
     },
+    h('span', { className: 'gantt-label-prefix' }, `${t('filter.label')}:`),
     h('span', { className: 'gantt-label-value' },
       selected.length === 0 ? t('filter.all') : selected[0],
     ),
@@ -109,7 +119,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
     h('span', { className: 'gantt-label-caret', 'aria-hidden': 'true' }, open ? '▴' : '▾'),
     ),
     open
-      ? h('div', { className: 'gantt-label-pop', role: 'dialog', 'aria-label': t('filter.label') },
+      ? h('div', { id: 'gantt-label-pop', className: 'gantt-label-pop', role: 'dialog', 'aria-label': t('filter.label') },
         h('input', {
           ref: searchRef,
           className: 'gantt-input gantt-label-search',
@@ -120,7 +130,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
           'data-action': 'label-search',
           onChange: event => setQuery(event.target.value),
         }),
-        h('div', { className: 'gantt-label-list', role: 'listbox', 'aria-multiselectable': 'true' },
+        h('div', { className: 'gantt-label-list', role: 'group', 'aria-label': t('filter.label') },
           h('button', {
             className: 'gantt-tag-option gantt-tag-all',
             type: 'button',
@@ -131,7 +141,7 @@ export function LabelPicker({ labels, presetIds, tagStats, byId, t, onToggle, on
             'aria-pressed': labels.size === 0 ? 'true' : 'false',
             onClick: () => {
               onClear()
-              setOpen(false)
+              close()
             },
           }, t('filter.all')),
           visible.map(option => h('button', {

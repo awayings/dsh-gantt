@@ -86,6 +86,8 @@ describe('label filter', () => {
     const trigger = q(view.container, '[data-action="label-picker"]')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
     expect(text(view.container, '.gantt-label-trigger .gantt-label-value')).toBe('All')
+    expect(text(view.container, '.gantt-label-trigger .gantt-label-prefix')).toBe('Tags:')
+    expect(trigger.getAttribute('aria-haspopup')).toBe('dialog')
     expect(q(view.container, '[data-action="label-search"]')).toBeNull()
 
     openLabels(view)
@@ -529,11 +531,18 @@ describe('label filter', () => {
     const trigger = q(view.container, '[data-action="label-picker"]')
     expect(text(view.container, '.gantt-label-value')).toBe('Frontier')
     expect(text(view.container, '.gantt-label-more')).toBe('+1')
-    expect(trigger.getAttribute('title')).toBe('Frontier, #invest')
+    expect(trigger.getAttribute('title')).toBe('Tags: Frontier, #invest')
+    expect(trigger.getAttribute('aria-label')).toBe('Tags: Frontier, #invest')
     expect(trigger.getAttribute('data-active')).toBe('true')
+    expect(labelButton(view, 'tag:invest').getAttribute('title')).toBe('#invest (2)')
 
     mouseEvent(document.body, 'pointerdown')
     expect(q(view.container, '.gantt-label-pop')).toBeNull()
     expect(qa(view.container, '.gantt-row')).toHaveLength(3)
+
+    openLabels(view)
+    keydown(document, 'Escape')
+    expect(q(view.container, '.gantt-label-pop')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
   })
 })

@@ -35,11 +35,12 @@ export const CSS_RESPONSIVE = `
     .gantt-decompose-head > [data-field="doneWhen"] { grid-column: 2 / 4; }
     .gantt-head { padding-top: 10px; padding-bottom: 10px; gap: 8px; }
     .gantt-title { font-size: 14px; white-space: nowrap; }
+    .gantt-info-pop { right: 0; left: auto; }
     .gantt-actions { flex: 1 1 auto; gap: 5px; }
     .gantt-actions > * { flex: 0 0 auto; }
     .gantt-stats { padding-top: 6px; padding-bottom: 6px; gap: 10px 12px; }
     .gantt-filter { padding-left: 14px; padding-right: 14px; gap: 8px; }
-    .gantt-filter-label { display: none; }
+    .gantt-filter > .gantt-filter-label { display: none; }
     .gantt-label-trigger { max-width: 130px; }
     .gantt-banner { margin: 6px 14px 0; }
   }
@@ -49,5 +50,8 @@ export const CSS_RESPONSIVE = `
     .gantt-filter { padding-left: 10px; padding-right: 10px; }
     .gantt-filter-count { display: none; }
     .gantt-label-trigger { max-width: 108px; }
+    /* "All" inside the dropdown replaces the separate clear button on phones. */
+    .gantt-tag-clear { display: none; }
+    .gantt-filter-recompute { max-width: 104px; }
   }
 `

@@ -758,7 +758,8 @@ export function GanttPage({ ctx }) {
           'data-action': 'recompute-brief',
           disabled: recomputing,
           onClick: recomputeBrief,
-        }, recomputing ? '…' : t('filter.recompute')),
+        }, recomputing ? '…'
+          : h('span', { className: 'gantt-filter-recompute-text' }, t('filter.recompute'))),
       )
       : null,
     content,
