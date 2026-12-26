@@ -75,6 +75,14 @@ does, the four distinct sources of an agent's "result", the status model, and th
 loopback/`endpoint.env`/spool mechanics that survive an app restart — read it
 before designing any new external-agent reporting path.
 
+[reference/engineering-cybernetics/](reference/engineering-cybernetics/README.md)
+(Chinese) summarizes Qian Xuesen & Song Jian's *Engineering Cybernetics* (3rd
+ed., all 21 chapters) into an AI-Native Agent control-plane reference and audits
+`dsh-gantt`'s current health monitor and metric timeline against it, listing
+staged P0/P1/P2 metric and alert additions for throughput, in-flight latency,
+human-attention backlog, control overhead, task thrashing, and knowledge-loop
+noise.
+
 ## Contributing
 
 [CONTRIBUTING.md](../CONTRIBUTING.md) covers the workflow — commits, the local
